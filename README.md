@@ -1,4 +1,4 @@
-# GOH FrameTune 2.2.1
+# GOH FrameTune 2.2.2
 
 **《战争号令:地狱之门》 / Call to Arms - Gates of Hell: Ostfront 性能优化 Mod 生成器**  
 便携版 + 单文件安装版  
@@ -12,8 +12,11 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 
 它不是“一键改游戏文件”的工具。原版 PAK、`options.set`、真实 mods 目录与备份目录均不会被本工具修改；工具只读取原版 PAK，并写入自己托管的 Mod。新增的 `options.set` 画质瓶颈体检也是严格只读的。
 
-### v2.2.1 亮点
+### v2.2.2 亮点
 
+- **手动检测更新**：设置 → 关于新增「检测更新」，仅在用户主动点击时通过 HTTPS 只读查询 GitHub Releases 公开版本信息；绝不上传本机文件或个人隐私。
+- **GitHub 仓库入口**：设置 → 关于新增「GitHub 仓库」，仅用默认浏览器打开固定项目地址。
+- **方案 A 浏览器下载**：发现新版本后只提供发布页 / 安装版 / 便携版链接，由浏览器下载并由用户核对 SHA-256；应用内不下载、不执行任何远端文件，降低杀软误报风险。
 - **双格式发布**：新增同源单文件图形化 Setup 安装器（含图形卸载）与 Portable ZIP 一键打包流水线。
 - **关于页版本实时同步**：关于页版本行直接读取主界面顶栏版本胶囊，永远一致；关于文案采用定稿文案 A。
 - **安全清理迁移**：安全清理 Mod 移至右侧主操作区，与摘要、冲突、动作、日志同列。
@@ -37,6 +40,7 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 - 本地与 Steam Workshop 400750 冲突预检，含 `<mod>\resource\*.pak` 内嵌归档
 - staging → 独立审计 → 原子替换/回滚
 - 单文件 `dist\GOHFrameTune.exe`，无需安装
+- 核心功能完全离线运行；只有手动「检测更新」会进行只读 HTTPS 查询，且不下载任何安装包、不上传任何内容。
 
 ---
 
@@ -56,7 +60,7 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 
 ## 3. 快速开始
 
-1. **双击 `dist\GOHFrameTune.exe`**。不会出现控制台黑框。也可运行 `dist\GOHFrameTune_v2.2.1_Setup.exe` 按向导安装，或解压 `dist\GOHFrameTune_v2.2.1_Portable.zip` 直接使用。
+1. **双击 `dist\GOHFrameTune.exe`**。不会出现控制台黑框。也可运行 `dist\GOHFrameTune_v2.2.2_Setup.exe` 按向导安装，或解压 `dist\GOHFrameTune_v2.2.2_Portable.zip` 直接使用。
 2. 等待顶部状态胶囊自动检测游戏目录与版本：
    - 绿色：`Call to Arms - Gates of Hell: Ostfront · v1.069.0 已验证`
    - 橙色/红色：点击「自动检测」或「浏览...」选择游戏根目录。
@@ -73,13 +77,13 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 8. 成功后会显示：目标绝对路径、安装模式、文件数 / 总字节、内容树 SHA-256、是否覆盖旧版本，并提供「打开目标目录」。
 9. 按你当前使用的 Mod 管理方式启用本 Mod，然后**完全退出并重新启动游戏**；只回主菜单不一定会重新加载 Mod。
 
-> 默认 Mod 目录名：`GOH_FrameTune`。可在中栏修改，但必须使用合法 Windows 子目录名；`CON`、`PRN`、`NUL`、`COM1` 等保留名会被明确拒绝。
+> 默认 Mod 目录名：`GOH_FPS_MAX`，默认游戏内显示名为 `GOH FPS MAX`。可在中栏修改，但必须使用合法 Windows 子目录名；`CON`、`PRN`、`NUL`、`COM1` 等保留名会被明确拒绝。
 
 ### 3.1 Portable 便携压缩包
 
-`dist\GOHFrameTune_v2.2.1_Portable.zip` 解压即用，不写注册表、不创建快捷方式：
+`dist\GOHFrameTune_v2.2.2_Portable.zip` 解压即用，不写注册表、不创建快捷方式：
 
-- 顶层目录 `GOHFrameTune_v2.2.1_Portable\` 固定包含 4 个文件：`GOHFrameTune.exe`、`GOHFrameTune.exe.sha256`、`README.md`、`使用说明.txt`；
+- 顶层目录 `GOHFrameTune_v2.2.2_Portable\` 固定包含 4 个文件：`GOHFrameTune.exe`、`GOHFrameTune.exe.sha256`、`README.md`、`使用说明.txt`；
 - 将整个目录放到任意可写位置，双击 `GOHFrameTune.exe` 即可；
 - 用 sidecar 校验完整性：
 
@@ -92,7 +96,7 @@ $expected=(Get-Content .\GOHFrameTune.exe.sha256).Split(' ')[0]
 
 ### 3.2 Setup 安装程序（含安全卸载）
 
-`dist\GOHFrameTune_v2.2.1_Setup.exe` 是单文件图形化安装器：
+`dist\GOHFrameTune_v2.2.2_Setup.exe` 是单文件图形化安装器：
 
 - 双击后按向导选择安装位置、桌面/开始菜单快捷方式；
 - 默认安装到 `%LOCALAPPDATA%\Programs\GOHFrameTune`，无需管理员权限；安装路径不能位于 Windows、Program Files 或 ProgramData 系统目录；
@@ -102,8 +106,8 @@ $expected=(Get-Content .\GOHFrameTune.exe.sha256).Split(' ')[0]
 - 静默安装/卸载（供自动化验包，`0` 表示成功）：
 
 ```bat
-GOHFrameTune_v2.2.1_Setup.exe /silent /dir="D:\Tools\GOHFrameTune" /no-shortcuts /no-registry /no-launch
-GOHFrameTune_v2.2.1_Setup.exe /uninstall /silent /dir="D:\Tools\GOHFrameTune" /no-shortcuts /no-registry
+GOHFrameTune_v2.2.2_Setup.exe /silent /dir="D:\Tools\GOHFrameTune" /no-shortcuts /no-registry /no-launch
+GOHFrameTune_v2.2.2_Setup.exe /uninstall /silent /dir="D:\Tools\GOHFrameTune" /no-shortcuts /no-registry
 ```
 
 ---
@@ -221,13 +225,25 @@ M7 **不生成任何文件**，只解释风险并展示本机画质体检：
 |---|---|
 | 常规设置 | 界面语言、双主题、默认安装模式、确认前自动冲突提醒 |
 | 路径与安全 | 游戏目录、自定义输出目录、打开 mods、只读打开 options.set、安全边界 |
-| 关于 | Logo、版本、作者、运行环境、四大安全原则、复制环境诊断、赞赏支持 |
+| 关于 | Logo、版本、作者、运行环境、四大安全原则、「检测更新」、「GitHub 仓库」、复制环境诊断、赞赏支持 |
 
 关于页的版本行不做缓存，而是实时读取主界面顶栏版本胶囊，因此“未验证 / 正在验证 / 已验证 / 版本不符”等状态与主界面 100% 一致。关于文案采用定稿文案 A，使用《战争号令:地狱之门》/ Call to Arms - Gates of Hell: Ostfront 官方全称，不使用与真实战斗规模不符的夸大表述。主窗体、设置对话框与赞赏对话框共用同一品牌 Logo，并统一 `ShowIcon = true`。
 
 设置保存在 `%LOCALAPPDATA%\GOHFrameTune\config.ini`，包含 `theme`、`auto_scan_before_confirm` 与最多 12 条自定义方案槽位。
 
-### 7.3 内嵌赞赏码
+### 7.3 检测更新与 GitHub 仓库
+
+> 核心功能完全离线运行，绝不上传本机文件或隐私；仅在用户主动点击「检测更新」时，通过 HTTPS 只读查询 GitHub Releases 公开版本信息。
+
+- 入口：顶部「设置」→「关于」→「检测更新」或「GitHub 仓库」。
+- **纯手动触发**：启动、打开设置、切换语言/主题、生成/安装 Mod 时都不会自动联网，也不存在后台定时检查。
+- **只读 HTTPS**：点击后只向固定地址 `https://api.github.com/repos/otto-karius/GOH_FrameTune/releases/latest` 发起 GET，读取公开的版本号、发布说明与附件元数据；发现新版本时可再读取一个不超过 4 KB 的 `.sha256` 文本。不上传任何本机文件、配置、路径、Mod、日志或个人信息。
+- **白名单与安全回退**：只接受 `api.github.com`、`github.com` 与 `*.githubusercontent.com` 的 HTTPS 地址；拒绝 `http://`、userinfo、空白/控制字符、相似域名与未知域名。超时、限流、404、畸形 JSON、非法版本等全部收敛为双语错误提示，发布页按钮安全回退到固定 GitHub Releases 页面。
+- **方案 A：浏览器下载**：发现新版本后只显示「打开发布页」「下载安装版」「下载便携版」链接，全部交给系统默认浏览器处理。应用自身**不下载、不落盘、不执行**任何远端 EXE/ZIP，避免内置下载器触发杀软误报；下载后请用 Release 中的 `.sha256` 自行核对。
+- 「GitHub 仓库」只会用默认浏览器打开固定项目地址 `https://github.com/otto-karius/GOH_FrameTune`，不会携带用户数据。
+- 语言或主题重建界面时，最近一次检测结果与状态文本会保留；只有再次点击「检测更新」才会发起新的请求。
+
+### 7.4 内嵌赞赏码
 
 「关于」页的「赞赏支持」打开非模态赞赏对话框：
 
@@ -307,7 +323,7 @@ M7 页的体检会：
 - 外源 Mod 自动跳过，不会出现在删除列表；
 - 勾选后需要二次确认；
 - 每个目录调用 `AtomicPublisher.RemoveManagedMod` 再次校验；
-- 归属清单当前写入 `2.2.1`，同时兼容 `2.0.0` / `2.1.0` / `2.2.0` 三代旧清单；
+- 归属清单当前写入 `2.2.2`，同时兼容 `2.0.0` / `2.1.0` / `2.2.0` / `2.2.1` 四代旧清单，可验证、覆盖与安全清理；
 - 不使用「删除整个 mods 目录」这类危险操作。
 
 ---
@@ -439,13 +455,13 @@ package.cmd
 ```text
 dist\GOHFrameTune.exe
 dist\GOHFrameTune.exe.sha256
-dist\GOHFrameTune_v2.2.1_Portable.zip
-dist\GOHFrameTune_v2.2.1_Portable.zip.sha256
-dist\GOHFrameTune_v2.2.1_Setup.exe
-dist\GOHFrameTune_v2.2.1_Setup.exe.sha256
+dist\GOHFrameTune_v2.2.2_Portable.zip
+dist\GOHFrameTune_v2.2.2_Portable.zip.sha256
+dist\GOHFrameTune_v2.2.2_Setup.exe
+dist\GOHFrameTune_v2.2.2_Setup.exe.sha256
 ```
 
-- Portable ZIP 顶层目录固定为 `GOHFrameTune_v2.2.1_Portable\`，内含 4 个交付文件；
+- Portable ZIP 顶层目录固定为 `GOHFrameTune_v2.2.2_Portable\`，内含 4 个交付文件；
 - Setup 安装器由 `src\Installer\SetupAssemblyInfo.cs` 与 `SetupProgram.cs` 以 C# 5 编译，嵌入主程序、SHA-256、README 与使用说明；
 - 三份产物的 sidecar 均为 `<64 位小写 sha256>  <文件名>`。
 
@@ -457,15 +473,15 @@ test.cmd
 
 流程：
 
-1. 在 `%TEMP%` 隔离目录编译 Core（含 `OptionsDiagnostic.cs`）；
+1. 在 `%TEMP%` 隔离目录编译 Core（含 `UpdateService.cs` 与 `OptionsDiagnostic.cs`）；
 2. 编译测试 Runner（含 `SettingsDialog.cs`，并嵌入赞赏码资源）；
-3. 运行全部 E1 + E2 + UI 冒烟用例；
+3. 运行全部 E1 + E2 + UI 冒烟用例，其中 UpdateService 用例全部通过注入抓取器模拟，绝不发起真实网络请求；
 4. 调用 `build.cmd`，校验 EXE SHA-256 sidecar、ICO ≥ 7 帧并覆盖 16/24/32/48/64/128/256、赞赏码存在且非空；
-5. 复制 EXE 到 `%TEMP%`，验证 `--version` 严格 UTF-8 输出 `GOH FrameTune 2.2.1 — by otto karius`（em dash U+2014 精确存在且无 U+FFFD），以及 `--preset extreme --export-share-code`；
+5. 复制 EXE 到 `%TEMP%`，验证 `--version` 严格 UTF-8 输出 `GOH FrameTune 2.2.2 — by otto karius`（em dash U+2014 精确存在且无 U+FFFD），以及 `--preset extreme --export-share-code`；
 6. 调用 `package.cmd`，校验 ZIP / Setup 及其 sidecar，在 `%TEMP%` 沙盒解压 Portable ZIP 验证 4 文件，再静默安装 Setup 到隔离目录并校验 EXE SHA-256，最后静默卸载并确认沙盒目录彻底清理；
 7. 清理临时目录与工作区任何 `obj\`。
 
-当前基线：**122 个用例全部通过，0 失败，0 跳过，0 编译警告**。
+当前基线：**128 个用例全部通过，0 失败，0 跳过，0 编译警告**。
 
 ### 目录结构
 
@@ -473,7 +489,7 @@ test.cmd
 GOH_FrameTune_EXE\
 ├─ assets\app.ico              七帧 16–256px 图标
 ├─ assets\sponsor_qr.jpg       1024×1024 微信赞赏码（编译时嵌入）
-├─ src\Core\                   纯 C# 核心：解析、补丁、审计、发布、体检、CLI
+├─ src\Core\                   纯 C# 核心：解析、补丁、审计、发布、体检、按需更新检测、CLI
 ├─ src\App\                    WinForms 界面、双主题、控件、设置、对话框、入口
 ├─ src\Installer\              同源单文件图形化 Setup 安装/卸载器
 ├─ tests\                      核心测试、真实 PAK 基线、UI 冒烟测试
@@ -482,10 +498,10 @@ GOH_FrameTune_EXE\
 ├─ test.cmd                    全量测试与 EXE 验证
 ├─ dist\GOHFrameTune.exe       交付产物
 ├─ dist\GOHFrameTune.exe.sha256
-├─ dist\GOHFrameTune_v2.2.1_Portable.zip
-├─ dist\GOHFrameTune_v2.2.1_Portable.zip.sha256
-├─ dist\GOHFrameTune_v2.2.1_Setup.exe
-├─ dist\GOHFrameTune_v2.2.1_Setup.exe.sha256
+├─ dist\GOHFrameTune_v2.2.2_Portable.zip
+├─ dist\GOHFrameTune_v2.2.2_Portable.zip.sha256
+├─ dist\GOHFrameTune_v2.2.2_Setup.exe
+├─ dist\GOHFrameTune_v2.2.2_Setup.exe.sha256
 ├─ DESIGN.md                   UI 方案 5 设计规范
 └─ README.md                   本玩家指南
 ```
@@ -498,12 +514,13 @@ GOH_FrameTune_EXE\
 - 不修改原版游戏根目录下的任何文件。
 - 不修改 `options.set`：体检只使用只读共享打开，零写入、零备份。
 - 不修改真实 mods 目录中的外源 Mod。
-- 不修改用户自行指定的备份目录或 `GOH_FPS_MAX` 基线目录。
+- 不修改既有备份目录、`GOH_FPS_MAX`。
 - 只读取 PAK 生成自己的 Mod 内容，再写入自己的托管目录。
 - M7 不写入 `resource/entity/fx/` 下的任何文件。
 - 目标被占用的覆盖操作受归属清单保护；外源目录硬拒绝。
 - Portable 版不写注册表、不创建快捷方式；Setup 版只写 5 个程序文件、用户选择的快捷方式与 HKCU 卸载信息，绝不触碰游戏目录、`mods`、`options.set`、备份目录或 `config.ini`。
 - Setup 卸载只移除上述程序文件、快捷方式与 HKCU 卸载项；安装目录中若有其它文件会原样保留，只有空目录才会被移除。
+- **网络边界**：核心生成、审计、发布、冲突扫描、分享码、`options.set` 体检均完全离线，不访问网络、不上传任何内容；唯一的联网入口是用户主动点击「设置 → 关于 → 检测更新」，通过 HTTPS 只读查询 GitHub Releases 公开版本信息，且不在应用内下载或执行任何远端文件。
 
 ---
 
@@ -555,7 +572,16 @@ Call to Arms - Gates of Hell\
 - 折叠安装条状态；
 - 已运行的预检文件数 / 哈希；
 - 冲突扫描与 `options.set` 体检结果；
+- 最近一次「检测更新」结果与状态；
 - 运行日志与状态。
+
+### Q：工具会自动联网吗？
+
+不会自动联网。核心功能完全离线运行，绝不上传任何本机文件或个人隐私；仅在用户主动点击「设置 → 关于 → 检测更新」时，通过 HTTPS 只读查询 GitHub Releases 公开版本信息。启动、切换语言/主题、生成或安装 Mod 都不会触发网络请求。
+
+### Q：检测更新会替我下载新版 EXE 吗？
+
+不会。采用方案 A：应用只读取公开版本信息，并提供「打开发布页 / 下载安装版 / 下载便携版」链接，由系统默认浏览器完成下载。应用内不下载、不写临时安装包、不自动执行远端文件，可降低杀软误报；下载后请用 Release 提供的 `.sha256` 核对完整性。
 
 ### Q：M7 体检会不会改我的 `options.set`？
 
@@ -596,5 +622,5 @@ $actual -eq $expected
 
 ---
 
-**GOH FrameTune v2.2.1 · by otto karius**  
+**GOH FrameTune v2.2.2 · by otto karius**  
 精确、可预检、可回滚。

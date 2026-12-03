@@ -3773,7 +3773,7 @@ namespace GohFrameTune.App
             string modName = _config.Meta.ModName;
             if (string.IsNullOrEmpty(modName))
             {
-                modName = "GOH_FrameTune";
+                modName = "GOH_FPS_MAX";
             }
             try
             {

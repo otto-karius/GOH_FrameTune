@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
+using System.Text;
 using GohFrameTune.App;
 using GohFrameTune.Core;
 
@@ -23,6 +26,7 @@ namespace GohFrameTune.Tests
             try
             {
                 RunTitleAndLanguage(ctx, root);
+                RunDefaultMetaAndPathFallback(ctx, root);
                 RunPresetsAndSliders(ctx, root);
                 RunInstallMode(ctx, root);
                 RunShareCodeImportIsolation(ctx, root);
@@ -35,6 +39,7 @@ namespace GohFrameTune.Tests
                 RunCustomProfilesAndModuleReset(ctx, root);
                 RunPrecisionTrackBarAndM7DiagnosticReadOnly(ctx, root);
                 RunSettingsAboutAndSponsorDialog(ctx, root);
+                RunSettingsUpdateCheckOfflineStates(ctx, root);
             }
             finally
             {
@@ -123,6 +128,39 @@ namespace GohFrameTune.Tests
                     ctx.AreEqual(
                         0.73, form.HazePushRatioInput,
                         "模式往返后仍必须保留滑块真实值");
+                }
+            });
+        }
+
+        /// <summary>验证新建窗体的 GOH FPS MAX 默认元信息与空 Mod 名路径兜底。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="root">隔离临时目录。</param>
+        private static void RunDefaultMetaAndPathFallback(TestContext ctx, string root)
+        {
+            ctx.Run("Ui.DefaultMetaAndPathFallback", delegate
+            {
+                using (MainForm form = NewForm(root, "defaultmeta"))
+                {
+                    ctx.AreEqual("GOH_FPS_MAX", form.ModNameInput,
+                        "新建窗体默认 Mod 目录名必须为 GOH_FPS_MAX");
+                    ctx.AreEqual("GOH FPS MAX", form.DisplayNameInput,
+                        "新建窗体默认显示名必须为 GOH FPS MAX");
+                    ctx.AreEqual(
+                        "Custom FPS and performance optimization mod.",
+                        form.ConfigSnapshot().Meta.Description,
+                        "新建窗体默认描述必须为纯功能描述");
+
+                    form.ModNameInput = string.Empty;
+                    ctx.Check(form.OutputPathText.EndsWith(
+                        "\\mods\\GOH_FPS_MAX", StringComparison.Ordinal),
+                        "清空 Mod 名后目标路径预览必须回退到 GOH_FPS_MAX");
+
+                    string output = Path.Combine(root, "fallback_out");
+                    form.InstallToGameModsInput = false;
+                    form.OutputDirectoryInput = output;
+                    ctx.AreEqual(Path.Combine(output, "GOH_FPS_MAX"),
+                        form.OutputPathText,
+                        "自定义导出模式下空 Mod 名也必须回退到 GOH_FPS_MAX");
                 }
             });
         }
@@ -786,6 +824,169 @@ namespace GohFrameTune.Tests
                     form.SwitchTheme(UiThemeMode.Dark);
                 }
             });
+        }
+
+        /// <summary>
+        /// 验证关于页更新入口、空闲态与全离线检测，以及语言/主题重建后状态保留。
+        /// 所有抓取都通过 TriggerUpdateCheckForTest 注入，绝不发起真实网络请求。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="root">隔离临时目录。</param>
+        private static void RunSettingsUpdateCheckOfflineStates(
+            TestContext ctx, string root)
+        {
+            ctx.Run("Ui.SettingsUpdateCheckOfflineStates", delegate
+            {
+                using (MainForm form = NewForm(root, "settings_update_offline"))
+                {
+                    using (SettingsDialog settings =
+                        form.CreateSettingsDialogForTest())
+                    {
+                        ctx.AreEqual(true, settings.HasUpdateCheckButton,
+                            "关于页必须提供「检测更新」按钮");
+                        ctx.AreEqual(true, settings.HasGitHubRepoButton,
+                            "关于页必须提供「GitHub 仓库」按钮");
+                        ctx.Check(!string.IsNullOrEmpty(settings.UpdateStatusText),
+                            "关于页初始状态文本必须非空");
+                        ctx.AreEqual(
+                            Localization.Get("zh-CN", "update.status.idle"),
+                            settings.UpdateStatusText,
+                            "初始状态必须是纯本地空闲态，绝不自动联网");
+
+                        int calls = 0;
+                        UpdateFetchBytes fetch = delegate(
+                            string url, IDictionary<string, string> headers,
+                            int timeoutMs, int maxBytes)
+                        {
+                            calls++;
+                            if (calls == 1)
+                            {
+                                return Encoding.UTF8.GetBytes(
+                                    BuildUiReleaseJson("v2.3.0"));
+                            }
+                            return Encoding.UTF8.GetBytes(
+                                new string('a', 64)
+                                + "  GOHFrameTune_v2.3.0_Setup.exe\r\n");
+                        };
+                        UpdateCheckResult available =
+                            settings.TriggerUpdateCheckForTest(fetch);
+                        ctx.Check(available != null,
+                            "离线检测必须返回完整结果");
+                        ctx.Check(
+                            available.Status == UpdateCheckStatus.UpdateAvailable,
+                            "模拟 v2.3.0 必须判定为发现新版本");
+                        ctx.AreEqual("2.3.0", available.LatestVersion,
+                            "离线检测必须规范化远端版本");
+                        ctx.Check(available.SetupAsset != null
+                            && available.PortableAsset != null,
+                            "离线检测结果必须同时包含 Setup 与 Portable");
+                        ctx.Check(!string.IsNullOrEmpty(available.Sha256Text),
+                            "第二跳 SHA-256 必须通过注入抓取成功");
+                        ctx.AreEqual(2, calls,
+                            "必须只发起 API 与 SHA-256 两次注入抓取");
+                        ctx.AreEqual(true, settings.HasUpdateDownloadButtons,
+                            "发现新版本后必须显示下载按钮");
+                        ctx.Check(settings.UpdateStatusText.IndexOf(
+                            "2.3.0", StringComparison.Ordinal) >= 0,
+                            "发现新版本状态文本必须包含 2.3.0");
+
+                        UpdateCheckResult upToDate = new UpdateCheckResult();
+                        upToDate.Status = UpdateCheckStatus.UpToDate;
+                        upToDate.CurrentVersion = Product.AppVersion;
+                        upToDate.LatestVersion = Product.AppVersion;
+                        settings.ApplyUpdateResultForTest(upToDate);
+                        ctx.AreEqual(
+                            string.Format(
+                                CultureInfo.InvariantCulture,
+                                Localization.Get("zh-CN", "update.status.up_to_date"),
+                                Product.AppVersion),
+                            settings.UpdateStatusText,
+                            "UpToDate 状态文本必须精确切换");
+                        ctx.AreEqual(false, settings.HasUpdateDownloadButtons,
+                            "UpToDate 状态不得显示下载按钮");
+
+                        UpdateCheckResult error = new UpdateCheckResult();
+                        error.Status = UpdateCheckStatus.Error;
+                        error.CurrentVersion = Product.AppVersion;
+                        error.LatestVersion = string.Empty;
+                        error.ErrorMessage = Localization.Get(
+                            "zh-CN", "update.err.timeout");
+                        error.ReleaseUrl = Product.GitHubReleasesPageUrl;
+                        settings.ApplyUpdateResultForTest(error);
+                        ctx.AreEqual(
+                            Localization.Get("zh-CN", "update.status.error"),
+                            settings.UpdateStatusText,
+                            "Error 状态文本必须精确切换");
+                        ctx.AreEqual(false, settings.HasUpdateDownloadButtons,
+                            "Error 状态不得显示下载按钮");
+
+                        settings.SwitchLanguageForTest("en-US");
+                        ctx.AreEqual("en-US", settings.Language,
+                            "设置对话框必须切换到英文");
+                        ctx.AreEqual(
+                            Localization.Get("en-US", "update.status.error"),
+                            settings.UpdateStatusText,
+                            "切换英文后必须保留最近一次 Error 检测状态");
+                        ctx.AreEqual(true, settings.HasUpdateCheckButton,
+                            "切换英文后检测更新按钮必须仍可用");
+                        ctx.AreEqual(true, settings.HasGitHubRepoButton,
+                            "切换英文后 GitHub 仓库按钮必须仍可用");
+
+                        settings.SwitchThemeForTest(UiThemeMode.Light);
+                        ctx.Check(settings.ThemeMode == UiThemeMode.Light,
+                            "设置对话框必须切换到浅色主题");
+                        ctx.AreEqual(
+                            Localization.Get("en-US", "update.status.error"),
+                            settings.UpdateStatusText,
+                            "切换浅色主题后必须保留最近一次检测状态");
+
+                        settings.SwitchLanguageForTest("zh-CN");
+                        ctx.AreEqual("zh-CN", settings.Language,
+                            "设置对话框必须切回中文");
+                        ctx.AreEqual(
+                            Localization.Get("zh-CN", "update.status.error"),
+                            settings.UpdateStatusText,
+                            "切回中文后状态文本必须即时本地化");
+                        settings.SwitchThemeForTest(UiThemeMode.Dark);
+                        ctx.Check(settings.ThemeMode == UiThemeMode.Dark,
+                            "设置对话框必须切回深色主题");
+                        ctx.AreEqual(
+                            Localization.Get("zh-CN", "update.status.error"),
+                            settings.UpdateStatusText,
+                            "切回深色主题后必须保留最近一次检测状态");
+                    }
+                }
+            });
+        }
+
+        /// <summary>构造关于页离线检测用的最小 GitHub Release JSON。</summary>
+        /// <param name="tag">远端 tag 名称。</param>
+        /// <returns>严格 JSON 文本。</returns>
+        private static string BuildUiReleaseJson(string tag)
+        {
+            string setupName = "GOHFrameTune_" + tag + "_Setup.exe";
+            string portableName = "GOHFrameTune_" + tag + "_Portable.zip";
+            return "{"
+                + "\"tag_name\":\"" + tag + "\","
+                + "\"name\":\"GOH FrameTune " + tag + "\","
+                + "\"html_url\":\"https://github.com/otto-karius/"
+                + "GOH_FrameTune/releases/tag/" + tag + "\","
+                + "\"published_at\":\"2026-12-03T10:00:00Z\","
+                + "\"body\":\"离线 UI 冒烟测试\","
+                + "\"assets\":["
+                + "{\"name\":\"" + setupName + "\","
+                + "\"browser_download_url\":\"https://github.com/otto-karius/"
+                + "GOH_FrameTune/releases/download/" + tag + "/" + setupName
+                + "\",\"size\":1048576},"
+                + "{\"name\":\"" + portableName + "\","
+                + "\"browser_download_url\":\"https://objects.githubusercontent.com/"
+                + "github-production-release-asset/" + tag + "/" + portableName
+                + "\",\"size\":2097152},"
+                + "{\"name\":\"" + setupName + ".sha256\","
+                + "\"browser_download_url\":\"https://release-assets.githubusercontent.com/"
+                + "github-production-release-asset/" + tag + "/" + setupName
+                + ".sha256\",\"size\":76}"
+                + "]}";
         }
 
         /// <summary>创建使用独立临时配置文件的隐藏主窗体。</summary>

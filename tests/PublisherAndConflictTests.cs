@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using GohFrameTune.Core;
@@ -74,6 +76,7 @@ namespace GohFrameTune.Tests
             RunConfigAndLocalizationTests(ctx);
             RunOptionsDiagnosticTests(ctx);
             RunCliTests(ctx);
+            RunUpdateServiceTests(ctx);
         }
 
         /// <summary>创建独立的临时测试根目录。</summary>
@@ -421,7 +424,7 @@ namespace GohFrameTune.Tests
                     ModManifest manifest = ManifestService.ReadManifest(root);
                     ctx.AreEqual("GOH FrameTune", manifest.Generator, "generator 错误");
                     ctx.AreEqual("otto karius", manifest.Author, "author 错误");
-                    ctx.AreEqual("2.2.1", manifest.Version, "version 错误");
+                    ctx.AreEqual("2.2.2", manifest.Version, "version 错误");
                     ctx.AreEqual(1, manifest.SchemaVersion, "schema_version 错误");
                     ctx.Check(manifest.ConfigHash.Length == 64, "config_hash 长度错误");
                     ctx.Check(manifest.PakSha256.Length == 64, "pak_sha256 长度错误");
@@ -454,26 +457,29 @@ namespace GohFrameTune.Tests
                 }
             });
 
-            ctx.Run("ManifestService：2.2.1 写入并兼容 2.0.0/2.1.0/2.2.0 旧清单验证/覆盖/清理", delegate
+            ctx.Run("ManifestService：2.2.2 写入并兼容 2.0.0/2.1.0/2.2.0/2.2.1 旧清单验证/覆盖/清理", delegate
             {
                 string parent = NewTemp("manifest_legacy");
                 try
                 {
                     const string modName = "Legacy_Manifest";
-                    string[] legacyVersions = new string[] { "2.0.0", "2.1.0", "2.2.0" };
+                    string[] legacyVersions = new string[]
+                    {
+                        "2.0.0", "2.1.0", "2.2.0", "2.2.1"
+                    };
                     string root = Path.Combine(parent, modName);
                     MakeManagedFixture(root, "Legacy Manifest");
                     string manifestPath = Path.Combine(
                         root, ManifestService.ManifestFileName);
                     ModManifest current = ManifestService.ReadManifest(root);
-                    ctx.AreEqual("2.2.1", current.Version,
-                        "新清单必须写入 2.2.1");
+                    ctx.AreEqual("2.2.2", current.Version,
+                        "新清单必须写入 2.2.2");
 
                     string latestText = File.ReadAllText(manifestPath);
                     for (int index = 0; index < legacyVersions.Length; index++)
                     {
                         string versionText = latestText.Replace(
-                            "\"version\": \"2.2.1\"",
+                            "\"version\": \"2.2.2\"",
                             "\"version\": \"" + legacyVersions[index] + "\"");
                         ctx.Check(!string.Equals(
                             latestText, versionText, StringComparison.Ordinal),
@@ -520,24 +526,24 @@ namespace GohFrameTune.Tests
                                 ctx.Check(published.ReplacedExisting,
                                     legacyVersions[index]
                                     + " 旧清单目录必须能被安全覆盖");
-                                ctx.AreEqual("2.2.1",
+                                ctx.AreEqual("2.2.2",
                                     ManifestService.VerifyManifest(root).Version,
-                                    "覆盖后清单版本必须回到 2.2.1");
+                                    "覆盖后清单版本必须回到 2.2.2");
                             }
                         }
                         else
                         {
                             // 无真实 PAK 时仍验证当前版本可回写覆盖旧清单。
                             ResignManifest(root);
-                            ctx.AreEqual("2.2.1",
+                            ctx.AreEqual("2.2.2",
                                 ManifestService.ReadManifest(root).Version,
-                                "回写后清单版本必须为 2.2.1");
+                                "回写后清单版本必须为 2.2.2");
                         }
                     }
 
                     latestText = File.ReadAllText(manifestPath);
                     string legacyText = latestText.Replace(
-                        "\"version\": \"2.2.1\"", "\"version\": \"2.0.0\"");
+                        "\"version\": \"2.2.2\"", "\"version\": \"2.0.0\"");
                     ctx.Check(!string.Equals(
                         latestText, legacyText, StringComparison.Ordinal),
                         "覆盖后仍必须能构造旧清单");
@@ -546,8 +552,8 @@ namespace GohFrameTune.Tests
 
                     string[] badVersions = new string[]
                     {
-                        string.Empty, "2.2", "2.2.1.0", "v2.2.1",
-                        "2.2.1-beta", " 2.2.1 "
+                        string.Empty, "2.2", "2.2.2.0", "v2.2.2",
+                        "2.2.2-beta", " 2.2.2 "
                     };
                     for (int index = 0; index < badVersions.Length; index++)
                     {
@@ -576,7 +582,7 @@ namespace GohFrameTune.Tests
                             caseRoot, ManifestService.ManifestFileName);
                         string caseLatest = File.ReadAllText(caseManifest);
                         string caseLegacy = caseLatest.Replace(
-                            "\"version\": \"2.2.1\"",
+                            "\"version\": \"2.2.2\"",
                             "\"version\": \"" + legacyVersions[index] + "\"");
                         File.WriteAllText(
                             caseManifest, caseLegacy, new UTF8Encoding(false));
@@ -2308,7 +2314,7 @@ namespace GohFrameTune.Tests
                 StringWriter output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
                     new string[] { "--version" }, output, output), "版本命令应成功");
-                ctx.AreEqual("GOH FrameTune 2.2.1 — by otto karius",
+                ctx.AreEqual("GOH FrameTune 2.2.2 — by otto karius",
                     output.ToString().Trim(), "版本行必须精确");
                 output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
@@ -2337,13 +2343,13 @@ namespace GohFrameTune.Tests
                     }, output, output), "互斥安装模式应返回 2");
             });
 
-            ctx.Run("CliRunner：--output-dir 自动导出、模式互斥与 2.2.1 版本行", delegate
+            ctx.Run("CliRunner：--output-dir 自动导出、模式互斥与 2.2.2 版本行", delegate
             {
                 StringWriter output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
                     new string[] { "--version" }, output, output),
                     "版本命令应成功");
-                ctx.AreEqual("GOH FrameTune 2.2.1 — by otto karius",
+                ctx.AreEqual("GOH FrameTune 2.2.2 — by otto karius",
                     output.ToString().Trim(), "版本行必须精确");
 
                 output = new StringWriter();
@@ -2488,8 +2494,18 @@ namespace GohFrameTune.Tests
                             "--output-dir", parent,
                             "--json"
                         }, output, output), "CLI 发布应成功");
-                    string target = Path.Combine(parent, "GOH_FrameTune");
+                    string target = Path.Combine(parent, "GOH_FPS_MAX");
                     ctx.Check(Directory.Exists(target), "CLI 发布目标不存在");
+                    string modInfoPath = Path.Combine(target, "mod.info");
+                    ctx.Check(File.Exists(modInfoPath), "CLI 发布缺少 mod.info");
+                    string modInfo = File.ReadAllText(modInfoPath);
+                    ctx.Check(modInfo.IndexOf("{name \"GOH FPS MAX\"}",
+                        StringComparison.Ordinal) >= 0,
+                        "mod.info 缺少新版默认显示名");
+                    ctx.Check(modInfo.IndexOf(
+                        "{desc \"Custom FPS and performance optimization mod.\"}",
+                        StringComparison.Ordinal) >= 0,
+                        "mod.info 缺少新版默认描述");
                     ctx.Check(output.ToString().IndexOf(
                         "\"replaced_existing\": false",
                         StringComparison.Ordinal) >= 0,
@@ -2514,6 +2530,515 @@ namespace GohFrameTune.Tests
                     Cleanup(parent);
                 }
             });
+        }
+
+        /// <summary>
+        /// UpdateService 全离线测试组：所有抓取都通过注入的 UpdateFetchBytes 委托模拟，
+        /// 绝不发起任何真实网络请求，也不读写真实配置文件或注册表。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunUpdateServiceTests(TestContext ctx)
+        {
+            RunSemVerTests(ctx);
+            RunSafeGitHubUrlTests(ctx);
+            RunUpdateAvailableTests(ctx);
+            RunUpdateUpToDateTests(ctx);
+            RunUpdateErrorTests(ctx);
+        }
+
+        /// <summary>验证严格 SemVer 解析、规范化与预发布优先级。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunSemVerTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：SemVer 严格解析与预发布优先级", delegate
+            {
+                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.2", "2.2.1") > 0,
+                    "v2.2.2 必须大于 2.2.1");
+                ctx.Check(ParsedSemVer.CompareSemVer("2.3.0", "2.3.0-rc.1") > 0,
+                    "正式版必须大于同版本预发布");
+                ctx.Check(ParsedSemVer.CompareSemVer("2.3.0-rc.1", "2.3.0-beta.2") > 0,
+                    "rc.1 必须大于 beta.2");
+                ctx.Check(ParsedSemVer.CompareSemVer("2.3.0-beta.2", "2.3.0-beta.1") > 0,
+                    "beta.2 必须大于 beta.1");
+                ctx.Check(ParsedSemVer.CompareSemVer("2.3.0-1", "2.3.0-alpha") < 0,
+                    "纯数字预发布标识必须低于字母标识");
+                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.2", "2.2.2") == 0,
+                    "v 前缀必须被规范化为相等版本");
+
+                ParsedSemVer parsed;
+                ctx.Check(ParsedSemVer.TryParseSemVer(
+                    "V2.3.0-beta.1", out parsed), "V 前缀与预发布必须可解析");
+                ctx.AreEqual("2.3.0-beta.1", parsed.Normalized,
+                    "规范版本必须去除 V 前缀并保留预发布");
+                ctx.AreEqual(2, parsed.PrereleaseParts.Count,
+                    "预发布标识必须按点拆分");
+
+                string[] invalid = new string[]
+                {
+                    null, string.Empty, "2.3", "2.3.0.1",
+                    "02.3.0", "2.03.0", "2.3.00", "2.3.0+meta",
+                    "2.3.0-", "2.3.0-beta..1", "2.3.0-beta.01",
+                    "v", " 2.3.0", "2.3.0 ", "-2.3.0", "2.3.0-rc!"
+                };
+                for (int index = 0; index < invalid.Length; index++)
+                {
+                    ParsedSemVer rejected;
+                    ctx.Check(!ParsedSemVer.TryParseSemVer(
+                        invalid[index], out rejected),
+                        "非法版本必须被拒绝：" + (invalid[index] == null
+                            ? "<null>" : invalid[index]));
+                }
+                ctx.Throws<ArgumentException>(delegate
+                {
+                    ParsedSemVer.CompareSemVer("2.3", "2.3.0");
+                }, "CompareSemVer 对非法输入必须抛出 ArgumentException");
+            });
+        }
+
+        /// <summary>验证 GitHub HTTPS 白名单对允许域名与常见绕过方式的判定。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunSafeGitHubUrlTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：IsSafeGitHubHttpsUrl 安全白名单", delegate
+            {
+                string[] allowed = new string[]
+                {
+                    "https://api.github.com/repos/otto-karius/GOH_FrameTune/releases/latest",
+                    "https://github.com/otto-karius/GOH_FrameTune/releases",
+                    "https://objects.githubusercontent.com/github-production-release-asset/file",
+                    "https://release-assets.githubusercontent.com/github-production-release-asset/file"
+                };
+                for (int index = 0; index < allowed.Length; index++)
+                {
+                    ctx.Check(UpdateService.IsSafeGitHubHttpsUrl(allowed[index]),
+                        "白名单地址必须允许：" + allowed[index]);
+                }
+
+                string[] rejected = new string[]
+                {
+                    null, string.Empty,
+                    "http://api.github.com/repos/x",
+                    "https://github.com/a b",
+                    "https://github.com/\tpath",
+                    "https://github.com/\npath",
+                    "https://user@github.com/otto-karius/GOH_FrameTune",
+                    "https://evilgithubusercontent.com/file",
+                    "https://example.com/file",
+                    "ftp://github.com/file",
+                    "https://github.com.evil.example/file"
+                };
+                for (int index = 0; index < rejected.Length; index++)
+                {
+                    ctx.Check(!UpdateService.IsSafeGitHubHttpsUrl(rejected[index]),
+                        "不安全地址必须拒绝：" + (rejected[index] == null
+                            ? "<null>" : rejected[index].Replace("\n", "\\n")));
+                }
+            });
+        }
+
+        /// <summary>验证发现新版本时完整解析、附件过滤与第二跳 SHA-256 拉取。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunUpdateAvailableTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：发现 v2.3.0 并过滤非白名单附件", delegate
+            {
+                const string tag = "v2.3.0";
+                const string htmlUrl =
+                    "https://github.com/otto-karius/GOH_FrameTune/releases/tag/v2.3.0";
+                string setupName = "GOHFrameTune_" + tag + "_Setup.exe";
+                string portableName = "GOHFrameTune_" + tag + "_Portable.zip";
+                string setupUrl = "https://github.com/otto-karius/GOH_FrameTune/"
+                    + "releases/download/" + tag + "/" + setupName;
+                string portableUrl = "https://objects.githubusercontent.com/"
+                    + "github-production-release-asset/" + tag + "/" + portableName;
+                string shaUrl = "https://release-assets.githubusercontent.com/"
+                    + "github-production-release-asset/" + tag + "/"
+                    + setupName + ".sha256";
+                string expectedSha = Sha256(Encoding.UTF8.GetBytes("sha-payload"))
+                    + "  " + setupName;
+
+                int calls = 0;
+                int firstMax = 0;
+                int secondMax = 0;
+                string firstUrl = null;
+                string secondUrl = null;
+                IDictionary<string, string> firstHeaders = null;
+                UpdateFetchBytes fetch = delegate(
+                    string url, IDictionary<string, string> headers,
+                    int timeoutMs, int maxBytes)
+                {
+                    calls++;
+                    if (calls == 1)
+                    {
+                        firstUrl = url;
+                        firstMax = maxBytes;
+                        firstHeaders = headers;
+                        return Encoding.UTF8.GetBytes(BuildReleaseJson(
+                            tag, htmlUrl, true, true, "http://example.com/evil.bin"));
+                    }
+                    secondUrl = url;
+                    secondMax = maxBytes;
+                    return Encoding.UTF8.GetBytes(expectedSha + "\r\n");
+                };
+
+                UpdateCheckResult result = UpdateService.CheckLatest(
+                    "2.2.2", "zh-CN", fetch);
+                ctx.Check(result.Status == UpdateCheckStatus.UpdateAvailable,
+                    "v2.3.0 必须判定为发现新版本");
+                ctx.AreEqual("2.3.0", result.LatestVersion,
+                    "远端版本必须规范化");
+                ctx.AreEqual(tag, result.TagName, "tag_name 必须保留原值");
+                ctx.AreEqual("GOH FrameTune v2.3.0", result.ReleaseName,
+                    "Release 名称必须完整解析");
+                ctx.AreEqual(htmlUrl, result.ReleaseUrl,
+                    "安全 html_url 必须保留");
+                ctx.Check(result.PublishedAt.IndexOf(
+                    "2026-12-03", StringComparison.Ordinal) >= 0,
+                    "published_at 必须完整解析");
+                ctx.Check(result.Notes.IndexOf(
+                    "离线测试", StringComparison.Ordinal) >= 0,
+                    "Release 正文必须完整解析");
+                ctx.AreEqual(3, result.Assets.Count,
+                    "非白名单 http 附件必须被过滤，只剩 3 个安全附件");
+                ctx.AreEqual(setupName, result.SetupAsset.Name,
+                    "Setup 附件名称必须精确");
+                ctx.AreEqual(setupUrl, result.SetupAsset.DownloadUrl,
+                    "Setup 附件地址必须精确");
+                ctx.AreEqual(portableName, result.PortableAsset.Name,
+                    "Portable 附件名称必须精确");
+                ctx.AreEqual(portableUrl, result.PortableAsset.DownloadUrl,
+                    "Portable 附件地址必须精确");
+                ctx.AreEqual(expectedSha, result.Sha256Text,
+                    "第二跳 SHA-256 文本必须自动拉取并去除尾部空白");
+                for (int index = 0; index < result.Assets.Count; index++)
+                {
+                    ctx.Check(!result.Assets[index].DownloadUrl.StartsWith(
+                        "http://", StringComparison.OrdinalIgnoreCase),
+                        "结果中不得残留非 HTTPS 附件");
+                }
+                ctx.AreEqual(2, calls, "必须只发起 API 与 SHA-256 两次注入抓取");
+                ctx.AreEqual(Product.GitHubLatestReleaseApiUrl, firstUrl,
+                    "第一跳必须是固定 GitHub Releases API 地址");
+                ctx.AreEqual(shaUrl, secondUrl,
+                    "第二跳必须精确命中 Setup 同名 .sha256 附件");
+                ctx.AreEqual(UpdateService.MaxApiResponseBytes, firstMax,
+                    "API 响应上限必须传入");
+                ctx.AreEqual(UpdateService.MaxSha256ResponseBytes, secondMax,
+                    "SHA-256 响应上限必须传入");
+                ctx.Check(firstHeaders != null, "API 请求头必须非空");
+                ctx.AreEqual("GOHFrameTune/" + Product.AppVersion,
+                    firstHeaders["User-Agent"], "API User-Agent 必须精确");
+                ctx.AreEqual("application/vnd.github+json", firstHeaders["Accept"],
+                    "API Accept 必须精确");
+                ctx.AreEqual(string.Empty, result.ErrorMessage,
+                    "成功结果不得携带错误消息");
+                ctx.AreEqual("2.2.2", result.CurrentVersion,
+                    "当前版本必须规范化");
+            });
+        }
+
+        /// <summary>验证远端等于或低于当前版本时判定最新且不拉取 SHA-256。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunUpdateUpToDateTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：相等或更低版本判定最新且不拉取 SHA-256", delegate
+            {
+                string[] remoteTags = new string[] { "v2.2.2", "v2.2.0" };
+                for (int index = 0; index < remoteTags.Length; index++)
+                {
+                    int calls = 0;
+                    string tag = remoteTags[index];
+                    UpdateFetchBytes fetch = delegate(
+                        string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        calls++;
+                        return Encoding.UTF8.GetBytes(BuildReleaseJson(
+                            tag,
+                            "https://github.com/otto-karius/GOH_FrameTune/releases/tag/"
+                                + tag,
+                            true, true, null));
+                    };
+                    UpdateCheckResult result = UpdateService.CheckLatest(
+                        "2.2.2", "zh-CN", fetch);
+                    ctx.Check(result.Status == UpdateCheckStatus.UpToDate,
+                        tag + " 必须判定为已是最新");
+                    ctx.AreEqual(tag.Substring(1), result.LatestVersion,
+                        tag + " 远端版本必须规范化");
+                    ctx.Check(result.Sha256Text == null,
+                        tag + " 不应拉取 .sha256 文本");
+                    ctx.AreEqual(1, calls,
+                        tag + " 只允许一次 API 抓取，不得发起第二跳");
+                    ctx.AreEqual(string.Empty, result.ErrorMessage,
+                        tag + " 成功结果不得携带错误消息");
+                }
+            });
+        }
+
+        /// <summary>验证全部异常、畸形数据与非法 tag 均收敛为双语 Error 结果。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunUpdateErrorTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：异常与畸形响应收敛为双语 Error", delegate
+            {
+                string zhUnsafe = Localization.Get("zh-CN", "update.err.unsafe_url");
+                string enUnsafe = Localization.Get("en-US", "update.err.unsafe_url");
+                string zhTimeout = Localization.Get("zh-CN", "update.err.timeout");
+                string enTimeout = Localization.Get("en-US", "update.err.timeout");
+                string zhLarge = Localization.Get("zh-CN", "update.err.too_large");
+                string enLarge = Localization.Get("en-US", "update.err.too_large");
+                string zhParse = Localization.Get("zh-CN", "update.err.parse");
+                string enParse = Localization.Get("en-US", "update.err.parse");
+                string zhParseMessage = string.Format(
+                    CultureInfo.InvariantCulture, zhParse, "bad-format");
+                string enParseMessage = string.Format(
+                    CultureInfo.InvariantCulture, enParse, "bad-format");
+                string zhParsePrefix = LocalizeTemplatePrefix(
+                    "zh-CN", "update.err.parse");
+                string enParsePrefix = LocalizeTemplatePrefix(
+                    "en-US", "update.err.parse");
+                string zhBadVersion = string.Format(
+                    CultureInfo.InvariantCulture,
+                    Localization.Get("zh-CN", "update.err.bad_version"),
+                    "not-a-semver");
+                string enBadVersion = string.Format(
+                    CultureInfo.InvariantCulture,
+                    Localization.Get("en-US", "update.err.bad_version"),
+                    "not-a-semver");
+
+                RunOfflineErrorCase(ctx, "SecurityException",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new SecurityException("blocked");
+                    }, zhUnsafe, enUnsafe, true);
+
+                RunOfflineErrorCase(ctx, "TimeoutException",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new TimeoutException("timeout");
+                    }, zhTimeout, enTimeout, true);
+
+                RunOfflineErrorCase(ctx, "InvalidDataException 超限",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new InvalidDataException("too large");
+                    }, zhLarge, enLarge, true);
+
+                RunOfflineErrorCase(ctx, "FormatException",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new FormatException("bad-format");
+                    }, zhParseMessage, enParseMessage, true);
+
+                byte[] malformed = Encoding.UTF8.GetBytes(
+                    "{\"tag_name\":\"v2.3.0\",\"assets\":[");
+                RunOfflineErrorCase(ctx, "畸形 JSON",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        return malformed;
+                    }, zhParsePrefix, enParsePrefix, false);
+
+                string badTagJson = BuildReleaseJson(
+                    "not-a-semver", "http://example.com/release",
+                    false, false, null);
+                byte[] badTagPayload = Encoding.UTF8.GetBytes(badTagJson);
+                RunOfflineErrorCase(ctx, "非法 tag_name",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        return badTagPayload;
+                    }, zhBadVersion, enBadVersion, true);
+
+                RunOfflineErrorCase(ctx, "空响应体",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        return new byte[0];
+                    }, zhParsePrefix, enParsePrefix, false);
+
+                RunOfflineErrorCase(ctx, "WebException(Timeout)",
+                    delegate(string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new WebException(
+                            "timeout", WebExceptionStatus.Timeout);
+                    }, zhTimeout, enTimeout, true);
+            });
+        }
+
+        /// <summary>对中英两种语言运行一个离线错误用例并断言安全回退。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="label">用例标签。</param>
+        /// <param name="fetch">注入抓取器。</param>
+        /// <param name="expectedZh">中文期望文本或前缀。</param>
+        /// <param name="expectedEn">英文期望文本或前缀。</param>
+        /// <param name="exact">true 表示全等，false 表示前缀匹配。</param>
+        private static void RunOfflineErrorCase(
+            TestContext ctx, string label, UpdateFetchBytes fetch,
+            string expectedZh, string expectedEn, bool exact)
+        {
+            ctx.Check(!string.Equals(expectedZh, expectedEn, StringComparison.Ordinal),
+                label + " 的中英文错误文案必须不同");
+            string[] languages = new string[] { "zh-CN", "en-US" };
+            string[] expected = new string[] { expectedZh, expectedEn };
+            for (int index = 0; index < languages.Length; index++)
+            {
+                UpdateCheckResult result = UpdateService.CheckLatest(
+                    "2.2.2", languages[index], fetch);
+                ctx.Check(result.Status == UpdateCheckStatus.Error,
+                    label + " 必须收敛为 Error");
+                ctx.Check(!string.IsNullOrEmpty(result.ErrorMessage),
+                    label + " 的 ErrorMessage 必须非空");
+                if (exact)
+                {
+                    ctx.AreEqual(expected[index], result.ErrorMessage,
+                        label + " 的本地化错误文本必须精确");
+                }
+                else
+                {
+                    ctx.Check(result.ErrorMessage.StartsWith(
+                        expected[index], StringComparison.Ordinal),
+                        label + " 的错误文本必须以本地化模板开头");
+                }
+                ctx.AreEqual(Product.GitHubReleasesPageUrl, result.ReleaseUrl,
+                    label + " 的 ReleaseUrl 必须安全回退到固定发布页");
+                ctx.AreEqual("2.2.2", result.CurrentVersion,
+                    label + " 的当前版本必须保留规范化值");
+            }
+        }
+
+        /// <summary>读取本地化模板中第一个占位符之前的固定前缀。</summary>
+        /// <param name="language">语言。</param>
+        /// <param name="key">本地化键。</param>
+        /// <returns>无可替换前缀。</returns>
+        private static string LocalizeTemplatePrefix(string language, string key)
+        {
+            string template = Localization.Get(language, key);
+            int marker = template.IndexOf("{0}", StringComparison.Ordinal);
+            return marker < 0 ? template : template.Substring(0, marker);
+        }
+
+        /// <summary>构造测试用 GitHub Release JSON，可控制附件组合与额外恶意附件。</summary>
+        /// <param name="tag">tag_name。</param>
+        /// <param name="htmlUrl">Release 页面地址。</param>
+        /// <param name="includeAssets">是否包含 Setup / Portable 附件。</param>
+        /// <param name="includeSha">是否包含 Setup 同名 .sha256。</param>
+        /// <param name="extraAssetUrl">额外附件地址；null 表示不添加。</param>
+        /// <returns>严格 JSON 文本。</returns>
+        private static string BuildReleaseJson(
+            string tag, string htmlUrl, bool includeAssets, bool includeSha,
+            string extraAssetUrl)
+        {
+            StringBuilder json = new StringBuilder();
+            json.Append("{");
+            json.Append("\"tag_name\":\"").Append(JsonEscape(tag)).Append("\",");
+            json.Append("\"name\":\"GOH FrameTune ").Append(JsonEscape(tag))
+                .Append("\",");
+            json.Append("\"html_url\":\"").Append(JsonEscape(htmlUrl)).Append("\",");
+            json.Append("\"published_at\":\"2026-12-03T10:00:00Z\",");
+            json.Append("\"body\":\"修复内容\\n- 离线测试\",");
+            json.Append("\"assets\":[");
+            bool first = true;
+            if (includeAssets)
+            {
+                string setupName = "GOHFrameTune_" + tag + "_Setup.exe";
+                string portableName = "GOHFrameTune_" + tag + "_Portable.zip";
+                AppendJsonAsset(json, ref first, setupName,
+                    "https://github.com/otto-karius/GOH_FrameTune/releases/download/"
+                        + tag + "/" + setupName, 1048576L);
+                AppendJsonAsset(json, ref first, portableName,
+                    "https://objects.githubusercontent.com/"
+                        + "github-production-release-asset/" + tag + "/"
+                        + portableName, 2097152L);
+                if (includeSha)
+                {
+                    string shaName = setupName + ".sha256";
+                    AppendJsonAsset(json, ref first, shaName,
+                        "https://release-assets.githubusercontent.com/"
+                            + "github-production-release-asset/" + tag + "/"
+                            + shaName, 76L);
+                }
+            }
+            if (!string.IsNullOrEmpty(extraAssetUrl))
+            {
+                AppendJsonAsset(json, ref first, "untrusted.bin",
+                    extraAssetUrl, 128L);
+            }
+            json.Append("]");
+            json.Append("}");
+            return json.ToString();
+        }
+
+        /// <summary>向 assets 数组追加一个附件对象。</summary>
+        /// <param name="json">目标构建器。</param>
+        /// <param name="first">是否为首个数组元素。</param>
+        /// <param name="name">附件名。</param>
+        /// <param name="url">下载地址。</param>
+        /// <param name="size">字节数。</param>
+        private static void AppendJsonAsset(
+            StringBuilder json, ref bool first, string name, string url, long size)
+        {
+            if (!first)
+            {
+                json.Append(",");
+            }
+            first = false;
+            json.Append("{\"name\":\"").Append(JsonEscape(name));
+            json.Append("\",\"browser_download_url\":\"").Append(JsonEscape(url));
+            json.Append("\",\"size\":").Append(size.ToString(
+                CultureInfo.InvariantCulture)).Append("}");
+        }
+
+        /// <summary>转义 JSON 字符串中的引号、反斜杠、换行与控制字符。</summary>
+        /// <param name="value">原始文本。</param>
+        /// <returns>可嵌入双引号字符串的文本。</returns>
+        private static string JsonEscape(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+            StringBuilder escaped = new StringBuilder();
+            for (int index = 0; index < value.Length; index++)
+            {
+                char current = value[index];
+                switch (current)
+                {
+                    case '"':
+                        escaped.Append("\\\"");
+                        break;
+                    case '\\':
+                        escaped.Append("\\\\");
+                        break;
+                    case '\r':
+                        escaped.Append("\\r");
+                        break;
+                    case '\n':
+                        escaped.Append("\\n");
+                        break;
+                    case '\t':
+                        escaped.Append("\\t");
+                        break;
+                    default:
+                        if (current < ' ')
+                        {
+                            escaped.Append("\\u");
+                            escaped.Append(((int)current).ToString(
+                                "x4", CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            escaped.Append(current);
+                        }
+                        break;
+                }
+            }
+            return escaped.ToString();
         }
     }
 }

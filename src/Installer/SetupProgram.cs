@@ -20,7 +20,7 @@ namespace GohFrameTune.Setup
     internal static class SetupInfo
     {
         /// <summary>语义化产品版本。</summary>
-        internal const string Version = "2.2.1";
+        internal const string Version = "2.2.2";
 
         /// <summary>产品短名称。</summary>
         internal const string ProductName = "GOH FrameTune";
@@ -30,19 +30,19 @@ namespace GohFrameTune.Setup
 
         /// <summary>中文安装标题。</summary>
         internal const string InstallTitleZh =
-            "GOH FrameTune v2.2.1 安装向导 — 地狱之门性能优化";
+            "GOH FrameTune v2.2.2 安装向导 — 地狱之门性能优化";
 
         /// <summary>英文安装标题。</summary>
         internal const string InstallTitleEn =
-            "GOH FrameTune v2.2.1 Setup — Call to Arms - Gates of Hell: Ostfront";
+            "GOH FrameTune v2.2.2 Setup — Call to Arms - Gates of Hell: Ostfront";
 
         /// <summary>中文卸载标题。</summary>
         internal const string UninstallTitleZh =
-            "GOH FrameTune v2.2.1 卸载向导 — 地狱之门性能优化";
+            "GOH FrameTune v2.2.2 卸载向导 — 地狱之门性能优化";
 
         /// <summary>英文卸载标题。</summary>
         internal const string UninstallTitleEn =
-            "GOH FrameTune v2.2.1 Uninstall — Call to Arms - Gates of Hell: Ostfront";
+            "GOH FrameTune v2.2.2 Uninstall — Call to Arms - Gates of Hell: Ostfront";
 
         /// <summary>主程序文件名。</summary>
         internal const string ExeFileName = "GOHFrameTune.exe";
@@ -2550,7 +2550,7 @@ namespace GohFrameTune.Setup
             _brandLogo = new BrandLogo();
             _brandLogo.SetBounds(S(32), S(32), S(80), S(80));
             _brandTitle = SetupTheme.CreateLabel(
-                "GOH FrameTune v2.2.1", SetupTheme.BrandTitle, SetupTheme.Text);
+                "GOH FrameTune v2.2.2", SetupTheme.BrandTitle, SetupTheme.Text);
             _brandTitle.AutoEllipsis = true;
             _brandSubtitle = SetupTheme.CreateLabel(
                 string.Empty, SetupTheme.BrandSubtitle, SetupTheme.TextMuted);
@@ -2844,14 +2844,14 @@ namespace GohFrameTune.Setup
             if (_uninstallMode)
             {
                 _brandTitle.Text = _english
-                    ? "GOH FrameTune v2.2.1 · Uninstall"
-                    : "GOH FrameTune v2.2.1 · 卸载向导";
+                    ? "GOH FrameTune v2.2.2 · Uninstall"
+                    : "GOH FrameTune v2.2.2 · 卸载向导";
             }
             else
             {
                 _brandTitle.Text = _english
-                    ? "GOH FrameTune v2.2.1 · Setup"
-                    : "GOH FrameTune v2.2.1 · 安装向导";
+                    ? "GOH FrameTune v2.2.2 · Setup"
+                    : "GOH FrameTune v2.2.2 · 安装向导";
             }
             if (_uninstallMode)
             {

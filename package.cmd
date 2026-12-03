@@ -4,14 +4,14 @@ chcp 65001 >nul
 pushd "%~dp0"
 
 rem ---------------------------------------------------------------------------
-rem GOH FrameTune v2.2.1 双格式打包流水线
+rem GOH FrameTune v2.2.2 双格式打包流水线
 rem 1) 调用 build.cmd 生成单文件 EXE 与 SHA-256
 rem 2) 生成 Portable ZIP（顶层目录解压即用）
 rem 3) 编译同源单文件图形化 Setup 安装器，并生成独立 SHA-256
 rem 全程只使用 Windows 自带 .NET Framework 4.8 / PowerShell，无第三方依赖。
 rem ---------------------------------------------------------------------------
 
-set "VERSION=2.2.1"
+set "VERSION=2.2.2"
 set "PACKAGE_NAME=GOHFrameTune_v%VERSION%_Portable"
 set "ZIP=dist\GOHFrameTune_v%VERSION%_Portable.zip"
 set "SETUP=dist\GOHFrameTune_v%VERSION%_Setup.exe"
@@ -58,7 +58,7 @@ rem ---------------------------------------------------------------------------
 rem 中文使用说明：逐行写入环境变量，再由 PowerShell 以无 BOM UTF-8 落盘。
 rem 百分号在批处理中写成 %%，最终文本会还原为 %LOCALAPPDATA%。
 rem ---------------------------------------------------------------------------
-set "U01=GOH FrameTune v2.2.1 使用说明"
+set "U01=GOH FrameTune v2.2.2 使用说明"
 set "U02========================================="
 set "U03="
 set "U04=官方全称：《战争号令:地狱之门》 / Call to Arms - Gates of Hell: Ostfront"
@@ -88,11 +88,11 @@ set "U27=- 若资源管理器仍显示旧图标，按 Win+R 输入 ie4uinit.exe 
 set "U28=- 本工具不会修改系统图标缓存。"
 set "U29="
 set "U30=五、安装版"
-set "U31=- 运行 GOHFrameTune_v2.2.1_Setup.exe，按向导选择安装位置与快捷方式。"
+set "U31=- 运行 GOHFrameTune_v2.2.2_Setup.exe，按向导选择安装位置与快捷方式。"
 set "U32=- 默认安装到 %%LOCALAPPDATA%%\Programs\GOH FrameTune，无需管理员权限。"
 set "U33=- 卸载入口：Windows 设置 → 应用 → 已安装的应用 → GOH FrameTune，或开始菜单中的“卸载 GOH FrameTune”。"
 set "U34="
-set "U35=提示：本工具为本地离线工具，不上传任何文件，不访问网络。"
+set "U35=提示：本工具核心功能完全离线运行，绝不上传任何本机文件或个人隐私；仅在用户主动点击「设置 → 关于 → 检测更新」时，通过 HTTPS 只读查询 GitHub Releases 公开版本信息。"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$lines=@($env:U01,$env:U02,$env:U03,$env:U04,$env:U05,$env:U06,$env:U07,$env:U08,$env:U09,$env:U10,$env:U11,$env:U12,$env:U13,$env:U14,$env:U15,$env:U16,$env:U17,$env:U18,$env:U19,$env:U20,$env:U21,$env:U22,$env:U23,$env:U24,$env:U25,$env:U26,$env:U27,$env:U28,$env:U29,$env:U30,$env:U31,$env:U32,$env:U33,$env:U34,$env:U35); [IO.File]::WriteAllText($env:USAGE_PATH, ($lines -join [Environment]::NewLine) + [Environment]::NewLine, (New-Object Text.UTF8Encoding($false)))"
 if errorlevel 1 (
@@ -105,7 +105,7 @@ if not exist "%USAGE_PATH%" (
 )
 
 rem ---------------------------------------------------------------------------
-rem Portable ZIP：顶层目录 GOHFrameTune_v2.2.1_Portable\，内含 4 个文件。
+rem Portable ZIP：顶层目录 GOHFrameTune_v2.2.2_Portable\，内含 4 个文件。
 rem ---------------------------------------------------------------------------
 echo [PACKAGE] Step 2/3 - assembling Portable ZIP...
 copy /y "dist\GOHFrameTune.exe" "%STAGE%\GOHFrameTune.exe" >nul
@@ -171,7 +171,7 @@ if exist "obj" rmdir /s /q "obj"
 
 echo.
 echo [PACKAGE] All three artifacts are ready:
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$items=@((Join-Path (Get-Location) 'dist\GOHFrameTune.exe'),(Join-Path (Get-Location) 'dist\GOHFrameTune_v2.2.1_Portable.zip'),(Join-Path (Get-Location) 'dist\GOHFrameTune_v2.2.1_Setup.exe')); foreach($file in $items){$h=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant(); $info=Get-Item -LiteralPath $file; Write-Host ('[OK] '+$file+'  '+$info.Length+' bytes  SHA-256 '+$h)}"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$items=@((Join-Path (Get-Location) 'dist\GOHFrameTune.exe'),(Join-Path (Get-Location) 'dist\GOHFrameTune_v2.2.2_Portable.zip'),(Join-Path (Get-Location) 'dist\GOHFrameTune_v2.2.2_Setup.exe')); foreach($file in $items){$h=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant(); $info=Get-Item -LiteralPath $file; Write-Host ('[OK] '+$file+'  '+$info.Length+' bytes  SHA-256 '+$h)}"
 if errorlevel 1 goto :fail
 set "FINAL_RESULT=0"
 goto :done

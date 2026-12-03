@@ -14,10 +14,22 @@ namespace GohFrameTune.Core
         public const string AppAuthor = "by otto karius";
 
         /// <summary>语义化产品版本。</summary>
-        public const string AppVersion = "2.2.1";
+        public const string AppVersion = "2.2.2";
 
         /// <summary>程序集文件版本，供 Windows 文件属性显示。</summary>
-        public const string AssemblyFileVersion = "2.2.1.0";
+        public const string AssemblyFileVersion = "2.2.2.0";
+
+        /// <summary>项目 GitHub 仓库地址。</summary>
+        public const string GitHubRepoUrl =
+            "https://github.com/otto-karius/GOH_FrameTune";
+
+        /// <summary>项目 GitHub Releases 发布页地址。</summary>
+        public const string GitHubReleasesPageUrl =
+            "https://github.com/otto-karius/GOH_FrameTune/releases";
+
+        /// <summary>GitHub 最新正式版 Release 的只读 API 地址。</summary>
+        public const string GitHubLatestReleaseApiUrl =
+            "https://api.github.com/repos/otto-karius/GOH_FrameTune/releases/latest";
 
         /// <summary>第二版分享码前缀，载荷为 schema_version=2 的规范 JSON。</summary>
         public const string ShareCodePrefixV2 = "GOHFT2:";

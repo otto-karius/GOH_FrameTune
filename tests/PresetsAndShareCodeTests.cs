@@ -57,6 +57,39 @@ namespace GohFrameTune.Tests
                 ctx.AreEqual(2, extreme.SchemaVersion, "默认 schema 应为 2");
             });
 
+            ctx.Run("默认元信息为 GOH_FPS_MAX 且分享码无损保留", delegate
+            {
+                ModMetaConfig defaults = new ModMetaConfig();
+                AssertGohFpsMaxMeta(ctx, defaults, "new ModMetaConfig()");
+                AssertNoLegacyMetaSignature(ctx, defaults.Description,
+                    "new ModMetaConfig()");
+
+                string[] presetNames = new string[] { "light", "medium", "extreme" };
+                for (int index = 0; index < presetNames.Length; index++)
+                {
+                    string preset = presetNames[index];
+                    FrameTuneConfig cfg = Presets.GetPreset(preset);
+                    AssertGohFpsMaxMeta(ctx, cfg.Meta, preset + " 预设");
+                    AssertNoLegacyMetaSignature(ctx, cfg.Meta.Description,
+                        preset + " 预设");
+
+                    string v2Code = Presets.EncodeShareCode(cfg);
+                    FrameTuneConfig v2Restored = Presets.DecodeShareCode(v2Code);
+                    AssertGohFpsMaxMeta(ctx, v2Restored.Meta,
+                        preset + " 的 GOHFT2 往返");
+                    ctx.Check(cfg.Equals(v2Restored),
+                        preset + " 的 GOHFT2 往返后配置不一致");
+                }
+
+                FrameTuneConfig v1Source = Presets.GetPreset("light");
+                v1Source.SchemaVersion = 1;
+                string v1Code = Presets.EncodeShareCodeV1(v1Source);
+                FrameTuneConfig v1Restored = Presets.DecodeShareCode(v1Code);
+                AssertGohFpsMaxMeta(ctx, v1Restored.Meta, "GOHFT1 往返");
+                ctx.Check(v1Source.Equals(v1Restored),
+                    "GOHFT1 往返后新版默认元信息未无损保留");
+            });
+
             ctx.Run("相同预设返回独立副本", delegate
             {
                 FrameTuneConfig first = Presets.GetPreset("extreme");
@@ -359,7 +392,9 @@ namespace GohFrameTune.Tests
                 ctx.AreEqual("6ac4ae46",
                     Sha256Hex(canonical).Substring(0, 8),
                     "GOHFT1 规范 JSON 与 Python 载荷不一致");
-                string ourCode = Presets.EncodeShareCodeV1(Presets.GetPreset("light"));
+                FrameTuneConfig legacyLight = Presets.GetPreset("light");
+                ApplyPythonV1LegacyMeta(legacyLight);
+                string ourCode = Presets.EncodeShareCodeV1(legacyLight);
                 ctx.Check(ourCode.StartsWith(Product.ShareCodePrefixV1, StringComparison.Ordinal),
                     "v1 编码前缀错误");
                 ctx.Check(ourCode.EndsWith(".6ac4ae46", StringComparison.Ordinal),
@@ -371,16 +406,20 @@ namespace GohFrameTune.Tests
             ctx.Run("medium 的 v1 规范 JSON 与 Python 摘要一致", delegate
             {
                 FrameTuneConfig medium = Presets.GetPreset("medium");
+                ApplyPythonV1LegacyMeta(medium);
                 medium.SchemaVersion = 1;
                 byte[] canonical = Presets.CanonicalJson(medium);
                 ctx.AreEqual("a9d68cbd",
                     Sha256Hex(canonical).Substring(0, 8),
                     "medium v1 规范 JSON 与 Python 不一致");
-                string code = Presets.EncodeShareCodeV1(Presets.GetPreset("medium"));
+                FrameTuneConfig legacyMedium = Presets.GetPreset("medium");
+                ApplyPythonV1LegacyMeta(legacyMedium);
+                string code = Presets.EncodeShareCodeV1(legacyMedium);
                 ctx.Check(code.EndsWith(".a9d68cbd", StringComparison.Ordinal),
                     "medium v1 分享码摘要错误");
 
                 FrameTuneConfig extreme = Presets.GetPreset("extreme");
+                ApplyPythonV1LegacyMeta(extreme);
                 extreme.SchemaVersion = 1;
                 ctx.AreEqual("b1adb173",
                     Sha256Hex(Presets.CanonicalJson(extreme)).Substring(0, 8),
@@ -490,6 +529,46 @@ namespace GohFrameTune.Tests
                     Presets.EncodeShareCodeV1(light);
                 }, "install_to_game_mods=false 无法用 v1 表达");
             });
+        }
+
+        /// <summary>断言元信息为 v2.2.2 拍板的 GOH FPS MAX 默认值。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="meta">待检查的元信息。</param>
+        /// <param name="label">用于失败定位的来源标签。</param>
+        private static void AssertGohFpsMaxMeta(
+            TestContext ctx, ModMetaConfig meta, string label)
+        {
+            ctx.AreEqual("GOH_FPS_MAX", meta.ModName, label + " 的 ModName 错误");
+            ctx.AreEqual("GOH FPS MAX", meta.DisplayName,
+                label + " 的 DisplayName 错误");
+            ctx.AreEqual("Custom FPS and performance optimization mod.",
+                meta.Description, label + " 的 Description 错误");
+        }
+
+        /// <summary>断言默认描述不含旧版署名或产品名残留。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="description">待检查的描述文本。</param>
+        /// <param name="label">用于失败定位的来源标签。</param>
+        private static void AssertNoLegacyMetaSignature(
+            TestContext ctx, string description, string label)
+        {
+            string lower = description.ToLowerInvariant();
+            ctx.Check(lower.IndexOf("otto", StringComparison.Ordinal) < 0,
+                label + " 的描述不得包含 otto");
+            ctx.Check(lower.IndexOf("karius", StringComparison.Ordinal) < 0,
+                label + " 的描述不得包含 karius");
+            ctx.Check(lower.IndexOf("frametune", StringComparison.Ordinal) < 0,
+                label + " 的描述不得包含 frametune");
+        }
+
+        /// <summary>把配置的元信息设为 Python 黄金基线使用的历史三项值。</summary>
+        /// <param name="cfg">待设置的配置。</param>
+        private static void ApplyPythonV1LegacyMeta(FrameTuneConfig cfg)
+        {
+            cfg.Meta.ModName = "GOH_FrameTune";
+            cfg.Meta.DisplayName = "GOH FrameTune";
+            cfg.Meta.Description =
+                "Custom FPS optimization mod generated by GOH FrameTune (by otto karius).";
         }
 
         /// <summary>把文本中第一次出现的片段替换为新片段。</summary>

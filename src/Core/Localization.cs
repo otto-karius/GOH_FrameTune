@@ -1182,6 +1182,43 @@ namespace GohFrameTune.Core
             Zh(table, "diag.item.fx_quality.title", "特效质量");
             Zh(table, "diag.item.fx_quality.advice",
                 "high/ultra 会增加粒子与特效开销；建议 medium 或 low。");
+
+            // 批次 1：检测更新与按需联网说明。
+            Zh(table, "about.check_update", "检测更新");
+            Zh(table, "about.checking_update", "正在检测...");
+            Zh(table, "about.open_github", "GitHub 仓库");
+            Zh(table, "update.card.title", "版本更新");
+            Zh(table, "update.card.hint",
+                "核心功能完全离线；仅在点击「检测更新」时通过 HTTPS 只读查询 GitHub Releases。");
+            Zh(table, "update.status.idle", "尚未检测 · 点击下方「检测更新」查看新版本");
+            Zh(table, "update.status.checking", "正在连接 GitHub Releases 检测更新...");
+            Zh(table, "update.status.up_to_date", "已是最新版本：v{0}");
+            Zh(table, "update.status.available", "发现新版本：v{0}（当前 v{1}）");
+            Zh(table, "update.status.error", "检测更新失败");
+            Zh(table, "update.published_at", "发布时间：{0}");
+            Zh(table, "update.notes", "更新内容");
+            Zh(table, "update.notes.empty", "（该版本未填写更新说明）");
+            Zh(table, "update.sha256", "官方 SHA-256：{0}");
+            Zh(table, "update.open_release", "打开发布页");
+            Zh(table, "update.download_setup", "下载安装版");
+            Zh(table, "update.download_portable", "下载便携版");
+            Zh(table, "update.open_url_failed", "无法打开链接：{0}");
+            Zh(table, "update.open_url_blocked",
+                "出于安全原因，已阻止打开非受信任的 GitHub HTTPS 链接。");
+            Zh(table, "update.err.no_release", "仓库暂无正式发布的 Release 版本。");
+            Zh(table, "update.err.rate_limit",
+                "GitHub API 访问受限，请稍后重试或点击「打开发布页」。");
+            Zh(table, "update.err.http",
+                "GitHub 返回 HTTP {0}，请稍后重试或直接打开发布页。");
+            Zh(table, "update.err.timeout",
+                "连接 GitHub 超时，请检查网络设置或直接打开发布页。");
+            Zh(table, "update.err.network", "无法连接 GitHub：{0}");
+            Zh(table, "update.err.unsafe_url",
+                "已拦截不安全的非 HTTPS 或非 GitHub 白名单响应地址。");
+            Zh(table, "update.err.too_large", "更新响应体超过安全上限，已中止。");
+            Zh(table, "update.err.parse", "GitHub 更新响应解析失败：{0}");
+            Zh(table, "update.err.bad_version", "无法识别远端版本号：{0}");
+            Zh(table, "update.err.unknown", "检测更新时发生异常：{0}");
         }
 
         /// <summary>填充主窗体、对话框与运行日志的英文文本。</summary>
@@ -1689,6 +1726,49 @@ namespace GohFrameTune.Core
             En(table, "diag.item.fx_quality.title", "FX quality");
             En(table, "diag.item.fx_quality.advice",
                 "high/ultra adds particle and effect cost; use medium or low.");
+
+            // 批次 1：检测更新与按需联网说明。
+            En(table, "about.check_update", "Check for updates");
+            En(table, "about.checking_update", "Checking...");
+            En(table, "about.open_github", "GitHub repo");
+            En(table, "update.card.title", "Updates");
+            En(table, "update.card.hint",
+                "Core features work offline; HTTPS queries GitHub Releases read-only only when you click Check.");
+            En(table, "update.status.idle",
+                "Not checked yet · Click Check for updates below");
+            En(table, "update.status.checking", "Checking GitHub Releases...");
+            En(table, "update.status.up_to_date", "Up to date: v{0}");
+            En(table, "update.status.available", "Update available: v{0} (current v{1})");
+            En(table, "update.status.error", "Update check failed");
+            En(table, "update.published_at", "Published: {0}");
+            En(table, "update.notes", "Release notes");
+            En(table, "update.notes.empty", "(No release notes provided)");
+            En(table, "update.sha256", "Official SHA-256: {0}");
+            En(table, "update.open_release", "Open release page");
+            En(table, "update.download_setup", "Download Setup");
+            En(table, "update.download_portable", "Download Portable");
+            En(table, "update.open_url_failed", "Unable to open URL: {0}");
+            En(table, "update.open_url_blocked",
+                "Blocked an untrusted or non-HTTPS link for safety.");
+            En(table, "update.err.no_release",
+                "No published GitHub Releases were found yet.");
+            En(table, "update.err.rate_limit",
+                "GitHub API rate limit reached; try again later or open the release page.");
+            En(table, "update.err.http",
+                "GitHub returned HTTP {0}; try again later or open the release page.");
+            En(table, "update.err.timeout",
+                "Connection to GitHub timed out; check your network or open the release page.");
+            En(table, "update.err.network", "Unable to reach GitHub: {0}");
+            En(table, "update.err.unsafe_url",
+                "Blocked an unsafe non-HTTPS or non-GitHub URL.");
+            En(table, "update.err.too_large",
+                "Update response exceeded the safety size limit.");
+            En(table, "update.err.parse",
+                "Failed to parse GitHub release response: {0}");
+            En(table, "update.err.bad_version",
+                "Unrecognized remote release version: {0}");
+            En(table, "update.err.unknown",
+                "Unexpected error while checking for updates: {0}");
         }
     }
 }

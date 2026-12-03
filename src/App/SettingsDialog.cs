@@ -4,8 +4,10 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using GohFrameTune.Core;
+using Timer = System.Windows.Forms.Timer;
 
 namespace GohFrameTune.App
 {
@@ -59,6 +61,47 @@ namespace GohFrameTune.App
         private SegmentedControl _defaultInstallSegment;
 
         private ToggleSwitch _autoScanSwitch;
+
+        /// <summary>关于页容器与纵向堆叠宿主，用于状态切换后重算高度。</summary>
+        private Panel _aboutPage;
+
+        private FlowLayoutPanel _aboutStack;
+
+        /// <summary>关于页四项操作按钮所在的可换行流式容器。</summary>
+        private FlowLayoutPanel _aboutActions;
+
+        /// <summary>“版本更新”卡片与内容宿主。</summary>
+        private SurfaceCard _updateCard;
+
+        private Panel _updateFlow;
+
+        private StatusBadge _updateStatusBadge;
+
+        private ActionButton _checkUpdateButton;
+
+        private ActionButton _githubRepoButton;
+
+        private ActionButton _updateSetupButton;
+
+        private ActionButton _updatePortableButton;
+
+        /// <summary>最近一次检测结果；语言/主题热切换时必须完整保留。</summary>
+        private UpdateCheckResult _lastUpdateResult;
+
+        /// <summary>0 表示空闲，1 表示正在检测；通过 Interlocked 防止并发重入。</summary>
+        private int _updateCheckBusy;
+
+        /// <summary>检测请求序号，用于丢弃过期或窗体已关闭的结果。</summary>
+        private int _updateRequestSerial;
+
+        /// <summary>上一次渲染更新卡片时使用的内容宽度，避免重复重建。</summary>
+        private int _updateCardLayoutWidth = -1;
+
+        /// <summary>更新卡片内部重建重入保护。</summary>
+        private bool _renderingUpdateCard;
+
+        /// <summary>关于页整体布局重算重入保护。</summary>
+        private bool _refreshingAboutLayout;
 
         /// <summary>使用主窗体回调上下文创建设置对话框。</summary>
         /// <param name="mainForm">主窗体；不能为空。</param>
@@ -129,11 +172,119 @@ namespace GohFrameTune.App
             }
         }
 
+        /// <summary>自动化接口：关于页是否存在可用的“检测更新”按钮。</summary>
+        public bool HasUpdateCheckButton
+        {
+            get
+            {
+                return _checkUpdateButton != null && !_checkUpdateButton.IsDisposed;
+            }
+        }
+
+        /// <summary>自动化接口：关于页是否存在可用的“GitHub 仓库”按钮。</summary>
+        public bool HasGitHubRepoButton
+        {
+            get
+            {
+                return _githubRepoButton != null && !_githubRepoButton.IsDisposed;
+            }
+        }
+
+        /// <summary>自动化接口：当前更新卡片状态徽章文本；无卡片时为空字符串。</summary>
+        public string UpdateStatusText
+        {
+            get
+            {
+                return _updateStatusBadge == null || _updateStatusBadge.IsDisposed
+                    ? string.Empty : _updateStatusBadge.Text;
+            }
+        }
+
+        /// <summary>
+        /// 自动化接口：当前是否处于“发现新版本”状态且至少存在一个可下载附件。
+        /// </summary>
+        public bool HasUpdateDownloadButtons
+        {
+            get
+            {
+                if (_lastUpdateResult == null
+                    || _lastUpdateResult.Status != UpdateCheckStatus.UpdateAvailable)
+                {
+                    return false;
+                }
+                return (_updateSetupButton != null && !_updateSetupButton.IsDisposed)
+                    || (_updatePortableButton != null && !_updatePortableButton.IsDisposed);
+            }
+        }
+
+        /// <summary>
+        /// 自动化接口：直接把检测结果渲染到更新卡片，全程不联网、不写盘。
+        /// </summary>
+        /// <param name="result">检测结果；为 null 时回到未检测状态。</param>
+        public void ApplyUpdateResultForTest(UpdateCheckResult result)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            Interlocked.Increment(ref _updateRequestSerial);
+            Interlocked.Exchange(ref _updateCheckBusy, 0);
+            _lastUpdateResult = result;
+            RenderUpdateCard();
+        }
+
+        /// <summary>
+        /// 自动化接口：使用注入抓取器同步执行一次完全离线的更新检测并立即渲染。
+        /// fetch 为 null 时不发起任何网络请求，直接返回当前缓存结果。
+        /// </summary>
+        /// <param name="fetch">只读字节抓取器；测试必须注入离线实现。</param>
+        /// <returns>本次检测结果；fetch 为 null 时为当前缓存结果。</returns>
+        public UpdateCheckResult TriggerUpdateCheckForTest(UpdateFetchBytes fetch)
+        {
+            if (fetch == null || IsDisposed || Disposing)
+            {
+                return _lastUpdateResult;
+            }
+            if (Interlocked.CompareExchange(ref _updateCheckBusy, 1, 0) != 0)
+            {
+                return _lastUpdateResult;
+            }
+            // 作废可能仍在排队中的旧后台结果，确保同步测试结果不被迟到回调覆盖。
+            Interlocked.Increment(ref _updateRequestSerial);
+            UpdateCheckResult result = null;
+            try
+            {
+                result = UpdateService.CheckLatest(
+                    Product.AppVersion, _language, fetch);
+                _lastUpdateResult = result;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _updateCheckBusy, 0);
+                RenderUpdateCard();
+            }
+            return result;
+        }
+
         /// <summary>自动化接口：切换到指定页签，越界值被安全忽略。</summary>
         /// <param name="index">目标页签索引。</param>
         public void SwitchTabForTest(int index)
         {
             SwitchTab(index);
+        }
+
+        /// <summary>自动化接口：按真实设置页语言回调路径重建界面，不显示对话框。</summary>
+        /// <param name="language">目标语言代码。</param>
+        public void SwitchLanguageForTest(string language)
+        {
+            ApplyLanguage(Localization.NormalizeLanguage(language));
+        }
+
+        /// <summary>自动化接口：按真实设置页主题回调路径重建界面，不显示对话框。</summary>
+        /// <param name="mode">目标主题模式。</param>
+        public void SwitchThemeForTest(UiThemeMode mode)
+        {
+            ApplyTheme(mode);
         }
 
         /// <summary>切换到指定页签。</summary>
@@ -562,6 +713,8 @@ namespace GohFrameTune.App
         {
             Panel page = CreatePage();
             FlowLayoutPanel stack = AddStack(page);
+            _aboutPage = page;
+            _aboutStack = stack;
             RoundedPanel hero = new RoundedPanel();
             hero.FillColor = UiTheme.Card;
             hero.BorderColor = UiTheme.Border;
@@ -643,37 +796,705 @@ namespace GohFrameTune.App
             }
             stack.Controls.Add(safetyGrid);
 
-            FlowLayoutPanel actions = new FlowLayoutPanel();
-            actions.FlowDirection = FlowDirection.LeftToRight;
-            actions.WrapContents = false;
-            actions.AutoSize = true;
-            actions.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            actions.BackColor = UiTheme.Canvas;
-            actions.Margin = SP(0, 2, 0, 4);
-            ActionButton copy = new ActionButton();
-            copy.Text = T("about.copy_diagnostics");
-            copy.Style = ActionButtonStyle.Secondary;
-            copy.Width = S(220);
-            copy.Height = S(36);
-            copy.Margin = SP(0, 0, 8, 0);
-            copy.Click += CopyDiagnostics;
-            ActionButton sponsor = new ActionButton();
-            sponsor.Text = T("button.sponsor");
-            sponsor.Style = ActionButtonStyle.WarmAccent;
-            sponsor.Width = S(148);
-            sponsor.Height = S(36);
-            sponsor.Margin = new Padding(0);
-            sponsor.Click += SponsorClicked;
-            actions.Controls.Add(copy);
-            actions.Controls.Add(sponsor);
-            stack.Controls.Add(actions);
+            // 紧凑“版本更新”卡片位于操作按钮上方，提示文案中的“下方”即指操作区。
+            SurfaceCard updateCard = BuildUpdateCard();
+            stack.Controls.Add(updateCard);
+
+            _aboutActions = BuildAboutActions();
+            stack.Controls.Add(_aboutActions);
 
             _aboutStatus = UiTheme.CreateLabel(string.Empty, UiTheme.Caption, UiTheme.Success);
             _aboutStatus.AutoSize = false;
+            _aboutStatus.AutoEllipsis = true;
             _aboutStatus.Height = S(24);
             _aboutStatus.Margin = SP(2, 0, 0, 0);
             stack.Controls.Add(_aboutStatus);
+
+            RenderUpdateCard();
+            RefreshAboutLayout();
             return page;
+        }
+
+        /// <summary>
+        /// 创建“版本更新”卡片骨架；内部状态内容由 <see cref="RenderUpdateCard"/> 动态重建。
+        /// </summary>
+        /// <returns>已挂载内容宿主的紧凑卡片。</returns>
+        private SurfaceCard BuildUpdateCard()
+        {
+            SurfaceCard card = new SurfaceCard();
+            card.Title = T("update.card.title");
+            card.Hint = T("update.card.hint");
+            // 长提示必须在标题下方独占一行，避免被右侧动作区截断。
+            card.HintBelowHeader = true;
+            card.AccentColor = UiTheme.Primary;
+            card.Margin = SP(0, 0, 0, 10);
+            card.Height = S(124);
+
+            Panel flow = new Panel();
+            flow.Dock = DockStyle.Top;
+            flow.BackColor = UiTheme.Card;
+            flow.Margin = new Padding(0);
+            flow.Padding = new Padding(0);
+            flow.Height = 0;
+            card.Content.Controls.Add(flow);
+
+            _updateCard = card;
+            _updateFlow = flow;
+            _updateCardLayoutWidth = -1;
+            card.SizeChanged += UpdateCardSizeChanged;
+            return card;
+        }
+
+        /// <summary>创建关于页四项操作按钮，并启用随宽度自动换行的高度自适应。</summary>
+        /// <returns>操作按钮流式容器。</returns>
+        private FlowLayoutPanel BuildAboutActions()
+        {
+            FlowLayoutPanel actions = new FlowLayoutPanel();
+            actions.FlowDirection = FlowDirection.LeftToRight;
+            actions.WrapContents = true;
+            actions.AutoSize = false;
+            actions.AutoScroll = false;
+            actions.BackColor = UiTheme.Canvas;
+            actions.Margin = SP(0, 2, 0, 4);
+            actions.Padding = new Padding(0);
+            actions.Height = S(44);
+
+            _checkUpdateButton = CreateAboutActionButton(
+                T("about.check_update"), ActionButtonStyle.Primary, 118);
+            _checkUpdateButton.Click += CheckUpdateClicked;
+            _githubRepoButton = CreateAboutActionButton(
+                T("about.open_github"), ActionButtonStyle.Secondary, 118);
+            _githubRepoButton.Click += delegate
+            {
+                OpenSafeGitHubUrl(Product.GitHubRepoUrl);
+            };
+            ActionButton copy = CreateAboutActionButton(
+                T("about.copy_diagnostics"), ActionButtonStyle.Secondary, 190);
+            copy.Click += CopyDiagnostics;
+            ActionButton sponsor = CreateAboutActionButton(
+                T("button.sponsor"), ActionButtonStyle.WarmAccent, 124);
+            sponsor.Click += SponsorClicked;
+
+            actions.Controls.Add(_checkUpdateButton);
+            actions.Controls.Add(_githubRepoButton);
+            actions.Controls.Add(copy);
+            actions.Controls.Add(sponsor);
+            actions.Resize += delegate { UpdateWrapRowHeight(actions); };
+            UpdateWrapRowHeight(actions);
+            return actions;
+        }
+
+        /// <summary>创建关于页操作按钮，宽度按当前语言实测文本并保留最小宽度。</summary>
+        /// <param name="text">按钮文本。</param>
+        /// <param name="style">按钮视觉样式。</param>
+        /// <param name="minWidth">96 DPI 下的最小设计宽度。</param>
+        /// <returns>已配置按钮。</returns>
+        private ActionButton CreateAboutActionButton(
+            string text, ActionButtonStyle style, int minWidth)
+        {
+            ActionButton button = new ActionButton();
+            button.Text = text;
+            button.Style = style;
+            button.Font = UiTheme.BodyStrong;
+            button.Height = S(36);
+            button.Width = Math.Max(
+                S(minWidth), MeasureButtonTextWidth(text, button.Font) + S(28));
+            button.Margin = SP(0, 0, 8, 8);
+            return button;
+        }
+
+        /// <summary>实测按钮单行文本宽度，避免中英文切换或高 DPI 下文字被截断。</summary>
+        /// <param name="text">按钮文本。</param>
+        /// <param name="font">按钮字体。</param>
+        /// <returns>不含内边距的文本像素宽度。</returns>
+        private int MeasureButtonTextWidth(string text, Font font)
+        {
+            return TextRenderer.MeasureText(
+                text == null ? string.Empty : text, font,
+                new Size(int.MaxValue, int.MaxValue),
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix
+                | TextFormatFlags.SingleLine).Width;
+        }
+
+        /// <summary>
+        /// 按当前可用宽度计算可换行按钮行的行数与高度，保证 DPI 缩放后不挤出容器。
+        /// </summary>
+        /// <param name="row">可换行 FlowLayoutPanel。</param>
+        private void UpdateWrapRowHeight(FlowLayoutPanel row)
+        {
+            if (row == null || row.IsDisposed)
+            {
+                return;
+            }
+            int available = row.ClientSize.Width;
+            if (available <= 0)
+            {
+                available = row.Width;
+            }
+            if (available <= 0)
+            {
+                return;
+            }
+            int cursor = row.Padding.Left;
+            int rows = 1;
+            int itemHeight = 0;
+            for (int index = 0; index < row.Controls.Count; index++)
+            {
+                Control child = row.Controls[index];
+                if (child == null || !child.Visible)
+                {
+                    continue;
+                }
+                int itemWidth = child.Width + child.Margin.Horizontal;
+                int height = child.Height + child.Margin.Vertical;
+                if (height > itemHeight)
+                {
+                    itemHeight = height;
+                }
+                if (cursor > row.Padding.Left && cursor + itemWidth > available)
+                {
+                    rows++;
+                    cursor = row.Padding.Left;
+                }
+                cursor += itemWidth;
+            }
+            if (itemHeight <= 0)
+            {
+                itemHeight = S(36);
+            }
+            int target = rows * itemHeight + row.Padding.Vertical;
+            if (target < S(36))
+            {
+                target = S(36);
+            }
+            if (row.Height != target)
+            {
+                row.Height = target;
+            }
+        }
+
+        /// <summary>重新计算关于页卡片高度、换行行高与滚动区可用宽度。</summary>
+        private void RefreshAboutLayout()
+        {
+            if (_refreshingAboutLayout || _aboutPage == null || _aboutStack == null
+                || _aboutPage.IsDisposed || _aboutStack.IsDisposed)
+            {
+                return;
+            }
+            _refreshingAboutLayout = true;
+            try
+            {
+                UpdateAboutIntroCardHeight();
+                UpdateWrapRowHeight(_aboutActions);
+                ResizeStack(_aboutPage, _aboutStack);
+                _aboutStack.PerformLayout();
+                _aboutPage.PerformLayout();
+            }
+            finally
+            {
+                _refreshingAboutLayout = false;
+            }
+        }
+
+        /// <summary>卡片宽度变化时按新宽度重排更新内容；仅在内容宽度真正变化时执行。</summary>
+        /// <param name="sender">事件源。</param>
+        /// <param name="e">事件参数。</param>
+        private void UpdateCardSizeChanged(object sender, EventArgs e)
+        {
+            if (_renderingUpdateCard || _updateCard == null || _updateCard.IsDisposed)
+            {
+                return;
+            }
+            if (UpdateContentWidth() == _updateCardLayoutWidth)
+            {
+                return;
+            }
+            RenderUpdateCard();
+        }
+
+        /// <summary>计算更新卡片内部可用内容宽度，并保证极端窄宽下仍可排版。</summary>
+        /// <returns>当前 DPI 下的内容像素宽度。</returns>
+        private int UpdateContentWidth()
+        {
+            int width = _updateCard.Width;
+            if (width <= 0)
+            {
+                width = _updateCard.ClientSize.Width;
+            }
+            width -= _updateCard.Padding.Horizontal;
+            int minimum = S(240);
+            return width < minimum ? minimum : width;
+        }
+
+        /// <summary>按当前语言、主题、检测状态与缓存结果重建更新卡片内容并重算高度。</summary>
+        private void RenderUpdateCard()
+        {
+            if (_updateCard == null || _updateCard.IsDisposed
+                || _updateFlow == null || _updateFlow.IsDisposed)
+            {
+                return;
+            }
+            if (_renderingUpdateCard)
+            {
+                return;
+            }
+            _renderingUpdateCard = true;
+            _updateCard.SuspendLayout();
+            _updateFlow.SuspendLayout();
+            try
+            {
+                ClearUpdateFlow();
+                int width = UpdateContentWidth();
+                _updateCardLayoutWidth = width;
+                _updateFlow.Width = width;
+                int y = 0;
+                bool checking =
+                    Interlocked.CompareExchange(ref _updateCheckBusy, 0, 0) != 0;
+                if (checking)
+                {
+                    AddUpdateStatus(
+                        T("update.status.checking"), BadgeStyle.Info, width, ref y);
+                }
+                else if (_lastUpdateResult == null)
+                {
+                    AddUpdateStatus(
+                        T("update.status.idle"), BadgeStyle.Neutral, width, ref y);
+                }
+                else
+                {
+                    RenderUpdateResult(_lastUpdateResult, width, ref y);
+                }
+                _updateFlow.Height = Math.Max(0, y);
+                int target = _updateCard.Padding.Top + y + _updateCard.Padding.Bottom;
+                if (_updateCard.Height != target)
+                {
+                    _updateCard.Height = target;
+                }
+            }
+            finally
+            {
+                _updateFlow.ResumeLayout(false);
+                _updateCard.ResumeLayout(true);
+                _renderingUpdateCard = false;
+            }
+            UpdateCheckButtonState();
+            RefreshAboutLayout();
+        }
+
+        /// <summary>清空更新卡片内容并释放旧控件，避免语言/主题热切换后残留。</summary>
+        private void ClearUpdateFlow()
+        {
+            _updateStatusBadge = null;
+            _updateSetupButton = null;
+            _updatePortableButton = null;
+            while (_updateFlow.Controls.Count > 0)
+            {
+                Control child = _updateFlow.Controls[0];
+                _updateFlow.Controls.RemoveAt(0);
+                child.Dispose();
+            }
+        }
+
+        /// <summary>渲染单次检测结果；五种状态的高度与内容在此集中决定。</summary>
+        /// <param name="result">检测结果。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void RenderUpdateResult(UpdateCheckResult result, int width, ref int y)
+        {
+            string current = string.IsNullOrEmpty(result.CurrentVersion)
+                ? Product.AppVersion : result.CurrentVersion;
+            string latest = string.IsNullOrEmpty(result.LatestVersion)
+                ? (string.IsNullOrEmpty(result.TagName) ? "?" : result.TagName)
+                : result.LatestVersion;
+            switch (result.Status)
+            {
+                case UpdateCheckStatus.UpToDate:
+                    AddUpdateStatus(
+                        string.Format(T("update.status.up_to_date"), current),
+                        BadgeStyle.Success, width, ref y);
+                    return;
+                case UpdateCheckStatus.UpdateAvailable:
+                    AddUpdateStatus(
+                        string.Format(T("update.status.available"), latest, current),
+                        BadgeStyle.Warning, width, ref y);
+                    RenderAvailableUpdate(result, width, ref y);
+                    return;
+                default:
+                    AddUpdateStatus(
+                        T("update.status.error"), BadgeStyle.Danger, width, ref y);
+                    RenderFailedUpdate(result, width, ref y);
+                    return;
+            }
+        }
+
+        /// <summary>渲染“发现新版本”：发布时间、更新说明、SHA-256 与下载快捷按钮。</summary>
+        /// <param name="result">检测结果。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void RenderAvailableUpdate(
+            UpdateCheckResult result, int width, ref int y)
+        {
+            if (!string.IsNullOrEmpty(result.PublishedAt))
+            {
+                AddUpdateWrappedLabel(
+                    string.Format(T("update.published_at"), result.PublishedAt),
+                    UiTheme.Caption, UiTheme.TextMuted, width, ref y, S(6));
+            }
+            AddUpdateWrappedLabel(
+                T("update.notes"), UiTheme.BodyStrong, UiTheme.Text,
+                width, ref y, S(4));
+            AddUpdateNotesBox(result.Notes, width, ref y);
+            if (!string.IsNullOrEmpty(result.Sha256Text))
+            {
+                AddUpdateShaLabel(
+                    string.Format(T("update.sha256"), result.Sha256Text),
+                    width, ref y);
+            }
+
+            FlowLayoutPanel links = CreateUpdateButtonRow(width);
+            string releaseUrl = string.IsNullOrEmpty(result.ReleaseUrl)
+                ? Product.GitHubReleasesPageUrl : result.ReleaseUrl;
+            ActionButton release = CreateUpdateLinkButton(
+                T("update.open_release"), 118);
+            release.Click += delegate { OpenSafeGitHubUrl(releaseUrl); };
+            links.Controls.Add(release);
+            if (result.SetupAsset != null)
+            {
+                _updateSetupButton = CreateUpdateLinkButton(
+                    T("update.download_setup"), 118);
+                string setupUrl = result.SetupAsset.DownloadUrl;
+                _updateSetupButton.Click += delegate
+                {
+                    OpenSafeGitHubUrl(setupUrl);
+                };
+                links.Controls.Add(_updateSetupButton);
+            }
+            if (result.PortableAsset != null)
+            {
+                _updatePortableButton = CreateUpdateLinkButton(
+                    T("update.download_portable"), 118);
+                string portableUrl = result.PortableAsset.DownloadUrl;
+                _updatePortableButton.Click += delegate
+                {
+                    OpenSafeGitHubUrl(portableUrl);
+                };
+                links.Controls.Add(_updatePortableButton);
+            }
+            AttachUpdateButtonRow(links, ref y);
+        }
+
+        /// <summary>渲染“检测失败”：错误详情与发布页兜底按钮。</summary>
+        /// <param name="result">检测结果。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void RenderFailedUpdate(
+            UpdateCheckResult result, int width, ref int y)
+        {
+            string detail = string.IsNullOrEmpty(result.ErrorMessage)
+                ? T("update.status.error") : result.ErrorMessage;
+            AddUpdateWrappedLabel(
+                detail, UiTheme.Body, UiTheme.TextMuted, width, ref y, S(8));
+            string releaseUrl = string.IsNullOrEmpty(result.ReleaseUrl)
+                ? Product.GitHubReleasesPageUrl : result.ReleaseUrl;
+            FlowLayoutPanel links = CreateUpdateButtonRow(width);
+            ActionButton release = CreateUpdateLinkButton(
+                T("update.open_release"), 118);
+            release.Click += delegate { OpenSafeGitHubUrl(releaseUrl); };
+            links.Controls.Add(release);
+            AttachUpdateButtonRow(links, ref y);
+        }
+
+        /// <summary>添加状态徽章行；宽度按文本实测并受卡片可用宽度约束。</summary>
+        /// <param name="text">状态文本。</param>
+        /// <param name="style">徽章语义样式。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void AddUpdateStatus(
+            string text, BadgeStyle style, int width, ref int y)
+        {
+            StatusBadge badge = new StatusBadge();
+            badge.Font = UiTheme.CaptionStrong;
+            badge.Style = style;
+            badge.ShowDot = true;
+            badge.Text = text == null ? string.Empty : text;
+            badge.Height = S(28);
+            int preferred = badge.PreferredWidth();
+            int badgeWidth = preferred > width ? width : preferred;
+            int minimum = Math.Min(width, S(120));
+            if (badgeWidth < minimum)
+            {
+                badgeWidth = minimum;
+            }
+            badge.SetBounds(0, y, badgeWidth, badge.Height);
+            _updateFlow.Controls.Add(badge);
+            _updateStatusBadge = badge;
+            y += badge.Height + S(8);
+        }
+
+        /// <summary>添加自动换行标签，并按实测文本高度精确扩展卡片。</summary>
+        /// <param name="text">标签文本。</param>
+        /// <param name="font">字体。</param>
+        /// <param name="color">文本颜色。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        /// <param name="gapAfter">行后备留间距。</param>
+        /// <returns>已添加标签。</returns>
+        private Label AddUpdateWrappedLabel(
+            string text, Font font, Color color, int width, ref int y, int gapAfter)
+        {
+            Label label = UiTheme.CreateLabel(text, font, color);
+            label.AutoSize = false;
+            label.Width = width;
+            label.Height = MeasureWrappedTextHeight(text, font, width);
+            label.TextAlign = ContentAlignment.TopLeft;
+            label.SetBounds(0, y, width, label.Height);
+            _updateFlow.Controls.Add(label);
+            y += label.Height + gapAfter;
+            return label;
+        }
+
+        /// <summary>实测指定宽度下换行文本所需高度，防止中英文长句被裁切。</summary>
+        /// <param name="text">文本。</param>
+        /// <param name="font">字体。</param>
+        /// <param name="width">可用宽度。</param>
+        /// <returns>所需像素高度。</returns>
+        private int MeasureWrappedTextHeight(string text, Font font, int width)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return Math.Max(1, font.Height);
+            }
+            Size measured = TextRenderer.MeasureText(
+                text, font, new Size(Math.Max(1, width), int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding
+                | TextFormatFlags.NoPrefix);
+            int height = measured.Height + S(4);
+            return height < font.Height ? font.Height : height;
+        }
+
+        /// <summary>添加只读、多行、可纵向滚动的更新说明框。</summary>
+        /// <param name="notes">更新说明原文。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void AddUpdateNotesBox(string notes, int width, ref int y)
+        {
+            TextBox box = new TextBox();
+            box.Text = string.IsNullOrEmpty(notes) ? T("update.notes.empty") : notes;
+            box.Font = UiTheme.Body;
+            box.ForeColor = UiTheme.Text;
+            box.BackColor = UiTheme.InputBack;
+            box.BorderStyle = BorderStyle.FixedSingle;
+            box.Multiline = true;
+            box.ReadOnly = true;
+            box.WordWrap = true;
+            box.ScrollBars = ScrollBars.Vertical;
+            box.ShortcutsEnabled = true;
+            box.HideSelection = false;
+            box.Margin = new Padding(0);
+            box.TabStop = true;
+            box.SetBounds(0, y, width, S(150));
+            _updateFlow.Controls.Add(box);
+            y += box.Height + S(8);
+        }
+
+        /// <summary>添加等宽、只读、可横向省略的官方 SHA-256 展示行。</summary>
+        /// <param name="text">已带本地化前缀的 SHA-256 文本。</param>
+        /// <param name="width">内容宽度。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void AddUpdateShaLabel(string text, int width, ref int y)
+        {
+            Label label = UiTheme.CreateLabel(
+                text, UiTheme.MonoCaption, UiTheme.TextMuted);
+            label.AutoSize = false;
+            label.AutoEllipsis = true;
+            label.TextAlign = ContentAlignment.MiddleLeft;
+            label.Height = UiTheme.MonoCaption.Height + S(2);
+            label.SetBounds(0, y, width, label.Height);
+            _updateFlow.Controls.Add(label);
+            y += label.Height + S(6);
+        }
+
+        /// <summary>创建可换行的更新快捷按钮行容器。</summary>
+        /// <param name="width">内容宽度。</param>
+        /// <returns>尚未挂载按钮的流式容器。</returns>
+        private FlowLayoutPanel CreateUpdateButtonRow(int width)
+        {
+            FlowLayoutPanel row = new FlowLayoutPanel();
+            row.FlowDirection = FlowDirection.LeftToRight;
+            row.WrapContents = true;
+            row.AutoSize = false;
+            row.AutoScroll = false;
+            row.BackColor = UiTheme.Card;
+            row.Margin = new Padding(0);
+            row.Padding = new Padding(0);
+            row.SetBounds(0, 0, width, S(36));
+            return row;
+        }
+
+        /// <summary>创建更新卡片内的快捷跳转按钮。</summary>
+        /// <param name="text">按钮文本。</param>
+        /// <param name="minWidth">96 DPI 下的最小设计宽度。</param>
+        /// <returns>已配置按钮。</returns>
+        private ActionButton CreateUpdateLinkButton(string text, int minWidth)
+        {
+            ActionButton button = new ActionButton();
+            button.Text = text;
+            button.Style = ActionButtonStyle.Secondary;
+            button.Font = UiTheme.CaptionStrong;
+            button.Height = S(32);
+            button.Width = Math.Max(
+                S(minWidth), MeasureButtonTextWidth(text, button.Font) + S(26));
+            button.Margin = SP(0, 0, 8, 8);
+            return button;
+        }
+
+        /// <summary>把快捷按钮行挂到内容游标处，并按实际行数扩展高度。</summary>
+        /// <param name="links">按钮行。</param>
+        /// <param name="y">当前纵向游标。</param>
+        private void AttachUpdateButtonRow(FlowLayoutPanel links, ref int y)
+        {
+            UpdateWrapRowHeight(links);
+            links.Top = y;
+            _updateFlow.Controls.Add(links);
+            y += links.Height + S(4);
+        }
+
+        /// <summary>同步“检测更新”按钮的忙碌文案与可用状态。</summary>
+        private void UpdateCheckButtonState()
+        {
+            if (_checkUpdateButton == null || _checkUpdateButton.IsDisposed)
+            {
+                return;
+            }
+            bool checking =
+                Interlocked.CompareExchange(ref _updateCheckBusy, 0, 0) != 0;
+            _checkUpdateButton.Text = checking
+                ? T("about.checking_update") : T("about.check_update");
+            _checkUpdateButton.Enabled = !checking;
+        }
+
+        /// <summary>纯手动触发一次后台更新检测，绝不在启动或重建时自动联网。</summary>
+        /// <param name="sender">事件源。</param>
+        /// <param name="e">事件参数。</param>
+        private void CheckUpdateClicked(object sender, EventArgs e)
+        {
+            if (Interlocked.CompareExchange(ref _updateCheckBusy, 1, 0) != 0)
+            {
+                return;
+            }
+            int requestId = 0;
+            string language = _language;
+            try
+            {
+                requestId = Interlocked.Increment(ref _updateRequestSerial);
+                RenderUpdateCard();
+                ThreadPool.QueueUserWorkItem(delegate(object state)
+                {
+                    RunUpdateCheck(requestId, language);
+                });
+            }
+            catch (Exception)
+            {
+                // 线程池排队失败时恢复按钮，绝不让界面卡在“检测中”。
+                Interlocked.Exchange(ref _updateCheckBusy, 0);
+                RenderUpdateCard();
+            }
+        }
+
+        /// <summary>后台线程执行检测，并在安全的 UI 线程边界应用结果。</summary>
+        /// <param name="requestId">请求序号。</param>
+        /// <param name="language">发起检测时的界面语言。</param>
+        private void RunUpdateCheck(int requestId, string language)
+        {
+            UpdateCheckResult result = null;
+            try
+            {
+                result = UpdateService.CheckLatest(Product.AppVersion, language);
+            }
+            catch (Exception ex)
+            {
+                result = new UpdateCheckResult();
+                result.CurrentVersion = Product.AppVersion;
+                result.Status = UpdateCheckStatus.Error;
+                result.ErrorMessage = ex.Message;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _updateCheckBusy, 0);
+            }
+            if (IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                BeginInvoke(new MethodInvoker(delegate
+                {
+                    ApplyUpdateResultOnUiThread(requestId, result);
+                }));
+            }
+            catch (ObjectDisposedException)
+            {
+                // 窗体在检测期间释放时静默丢弃结果。
+            }
+            catch (InvalidOperationException)
+            {
+                // 窗体在检测期间关闭时静默丢弃结果。
+            }
+        }
+
+        /// <summary>UI 线程应用检测结果；窗体已释放或结果过期时静默丢弃。</summary>
+        /// <param name="requestId">请求序号。</param>
+        /// <param name="result">检测结果。</param>
+        private void ApplyUpdateResultOnUiThread(
+            int requestId, UpdateCheckResult result)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            if (requestId != _updateRequestSerial)
+            {
+                return;
+            }
+            _lastUpdateResult = result;
+            RenderUpdateCard();
+        }
+
+        /// <summary>
+        /// 统一拦截全部外链：仅允许可信 GitHub HTTPS 地址，校验失败只提示绝不拉起进程。
+        /// </summary>
+        /// <param name="url">待打开地址。</param>
+        private void OpenSafeGitHubUrl(string url)
+        {
+            if (!UpdateService.IsSafeGitHubHttpsUrl(url))
+            {
+                SetAboutStatus(T("update.open_url_blocked"), UiTheme.Danger);
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                SetAboutStatus(
+                    string.Format(T("update.open_url_failed"), ex.Message),
+                    UiTheme.Copper);
+            }
+        }
+
+        /// <summary>更新关于页底部状态文本与颜色；控件缺失时安全忽略。</summary>
+        /// <param name="text">状态文本。</param>
+        /// <param name="color">状态颜色。</param>
+        private void SetAboutStatus(string text, Color color)
+        {
+            if (_aboutStatus == null || _aboutStatus.IsDisposed)
+            {
+                return;
+            }
+            _aboutStatus.Text = text == null ? string.Empty : text;
+            _aboutStatus.ForeColor = color;
         }
 
         /// <summary>创建带标题与说明的标准设置卡片。</summary>
@@ -868,6 +1689,21 @@ namespace GohFrameTune.App
             SuspendLayout();
             try
             {
+                // 先断开关于页与更新卡片引用，避免释放旧控件时触发重排；
+                // _lastUpdateResult、忙碌标记与请求序号必须跨重建保留。
+                _aboutPage = null;
+                _aboutStack = null;
+                _aboutActions = null;
+                _updateCard = null;
+                _updateFlow = null;
+                _updateStatusBadge = null;
+                _checkUpdateButton = null;
+                _githubRepoButton = null;
+                _updateSetupButton = null;
+                _updatePortableButton = null;
+                _updateCardLayoutWidth = -1;
+                _renderingUpdateCard = false;
+                _refreshingAboutLayout = false;
                 List<Control> old = new List<Control>();
                 for (int index = 0; index < Controls.Count; index++)
                 {
@@ -1169,19 +2005,11 @@ namespace GohFrameTune.App
             try
             {
                 Clipboard.SetText(BuildDiagnosticsText());
-                if (_aboutStatus != null)
-                {
-                    _aboutStatus.ForeColor = UiTheme.Success;
-                    _aboutStatus.Text = T("about.copy_diagnostics.done");
-                }
+                SetAboutStatus(T("about.copy_diagnostics.done"), UiTheme.Success);
             }
             catch (Exception)
             {
-                if (_aboutStatus != null)
-                {
-                    _aboutStatus.ForeColor = UiTheme.Danger;
-                    _aboutStatus.Text = T("about.copy_diagnostics.failed");
-                }
+                SetAboutStatus(T("about.copy_diagnostics.failed"), UiTheme.Danger);
             }
         }
 

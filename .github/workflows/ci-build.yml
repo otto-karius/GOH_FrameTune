@@ -41,8 +41,8 @@ jobs:
         shell: pwsh
         run: |
           $items = @(
-            "dist/GOHFrameTune_v2.2.1_Portable.zip",
-            "dist/GOHFrameTune_v2.2.1_Setup.exe"
+            "dist/GOHFrameTune_v2.2.2_Portable.zip",
+            "dist/GOHFrameTune_v2.2.2_Setup.exe"
           )
           foreach ($path in $items) {
             $sidecar = "$path.sha256"
@@ -68,14 +68,14 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GOH-FrameTune-v2.2.1
+          name: GOH-FrameTune-v2.2.2
           path: |
             dist/GOHFrameTune.exe
             dist/GOHFrameTune.exe.sha256
-            dist/GOHFrameTune_v2.2.1_Portable.zip
-            dist/GOHFrameTune_v2.2.1_Portable.zip.sha256
-            dist/GOHFrameTune_v2.2.1_Setup.exe
-            dist/GOHFrameTune_v2.2.1_Setup.exe.sha256
+            dist/GOHFrameTune_v2.2.2_Portable.zip
+            dist/GOHFrameTune_v2.2.2_Portable.zip.sha256
+            dist/GOHFrameTune_v2.2.2_Setup.exe
+            dist/GOHFrameTune_v2.2.2_Setup.exe.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -89,7 +89,7 @@ jobs:
           prerelease: false
           fail_on_unmatched_files: true
           files: |
-            dist/GOHFrameTune_v2.2.1_Portable.zip
-            dist/GOHFrameTune_v2.2.1_Portable.zip.sha256
-            dist/GOHFrameTune_v2.2.1_Setup.exe
-            dist/GOHFrameTune_v2.2.1_Setup.exe.sha256
+            dist/GOHFrameTune_v2.2.2_Portable.zip
+            dist/GOHFrameTune_v2.2.2_Portable.zip.sha256
+            dist/GOHFrameTune_v2.2.2_Setup.exe
+            dist/GOHFrameTune_v2.2.2_Setup.exe.sha256

@@ -167,7 +167,7 @@ namespace GohFrameTune.Core
         public string Author { get; set; }
 
         /// <summary>
-        /// 产品版本；写入时固定为当前 2.2.1，读取时兼容历史三段语义化版本（如 2.0.0、2.1.0、2.2.0）。
+        /// 产品版本；写入时固定为当前 2.2.2，读取时兼容历史三段语义化版本（如 2.0.0、2.1.0、2.2.0、2.2.1）。
         /// </summary>
         public string Version { get; set; }
 
@@ -217,7 +217,7 @@ namespace GohFrameTune.Core
         public const string ManifestFileName = ".goh_frametune_manifest.json";
 
         /// <summary>
-        /// 归属清单允许的三段语义化版本格式；兼容历史 2.0.0、2.1.0、2.2.0 与当前 2.2.1。
+        /// 归属清单允许的三段语义化版本格式；兼容历史 2.0.0、2.1.0、2.2.0、2.2.1 与当前 2.2.2。
         /// </summary>
         private static readonly Regex SemanticVersionPattern = new Regex(
             @"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
@@ -1049,7 +1049,7 @@ namespace GohFrameTune.Core
                 || !SemanticVersionPattern.IsMatch(manifest.Version))
             {
                 throw new ManifestException(
-                    "归属清单 version 必须是三段语义化版本，例如 2.0.0、2.1.0、2.2.0 或 2.2.1");
+                    "归属清单 version 必须是三段语义化版本，例如 2.0.0、2.1.0、2.2.0、2.2.1 或 2.2.2");
             }
             if (manifest.Author.Length == 0)
             {
