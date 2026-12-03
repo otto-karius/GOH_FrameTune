@@ -59,7 +59,7 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 
 ## 3. 快速开始
 
-1. **双击 `dist\GOHFrameTune.exe`**。不会出现控制台黑框。也可运行 `dist\GOHFrameTune_v2.2.2_Setup.exe` 按向导安装，或解压 `dist\GOHFrameTune_v2.2.2_Portable.zip` 直接使用。
+1. **双击 `dist\GOHFrameTune.exe`**。不会出现控制台黑框。
 2. 等待顶部状态胶囊自动检测游戏目录与版本：
    - 绿色：`Call to Arms - Gates of Hell: Ostfront · v1.069.0 已验证`
    - 橙色/红色：点击「自动检测」或「浏览...」选择游戏根目录。
