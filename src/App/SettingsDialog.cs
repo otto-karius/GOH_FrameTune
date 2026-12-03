@@ -28,6 +28,10 @@ namespace GohFrameTune.App
 
         private float _dpiScale = 1.0f;
 
+        private const int WmDpiChanged = 0x02E0;
+
+        private bool _dpiRebuilding;
+
         private SegmentedControl _tabs;
 
         private Panel _pageHost;
@@ -115,7 +119,9 @@ namespace GohFrameTune.App
             _mainForm = mainForm;
             _language = Localization.NormalizeLanguage(language);
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(mainForm);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T("settings.title");
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
@@ -123,8 +129,15 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(880), S(730));
-            MinimumSize = new Size(S(760), S(620));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    880, 730, 760, 620, false, 880, 730),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             Padding = new Padding(0);
             _pages = new Panel[SettingsTabCount];
             _activeTab = 0;
@@ -335,6 +348,55 @@ namespace GohFrameTune.App
             return UiTheme.Scale(px, _dpiScale);
         }
 
+        /// <summary>
+        /// 处理跨屏 DPI 变化：更新缩放、钳制窗口边界并重建三页签内容。
+        /// </summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WmDpiChanged && !_dpiRebuilding)
+            {
+                // 先让 WinForms 完成 DPI 消息链处理，再以显式缩放重建并钳制边界，
+                // 避免默认处理用系统建议矩形覆盖工作区安全边界。
+                base.WndProc(ref m);
+                float nextScale = UiTheme.ReadDpiScaleFromWParam(m.WParam);
+                if (Math.Abs(nextScale - _dpiScale) >= 0.01f)
+                {
+                    _dpiRebuilding = true;
+                    try
+                    {
+                        Screen screen = UiTheme.GetTargetScreen(this);
+                        Rectangle workingArea = screen == null
+                            ? Rectangle.Empty : screen.WorkingArea;
+                        AdaptiveWindowMetrics metrics =
+                            UiTheme.ClampMetricsToWorkingRatio(
+                                UiTheme.ComputeAdaptiveWindowMetrics(
+                                    workingArea, nextScale,
+                                    880, 730, 760, 620, false, 880, 730),
+                                workingArea, 0.92);
+                        MinimumSize = metrics.MinimumSize;
+                        Rectangle suggested =
+                            UiTheme.ReadSuggestedBoundsFromLParam(m.LParam);
+                        if (suggested.Width <= 0 || suggested.Height <= 0)
+                        {
+                            suggested = Bounds;
+                        }
+                        _dpiScale = nextScale;
+                        Bounds = UiTheme.ClampWindowBounds(
+                            suggested, workingArea, metrics.MinimumSize);
+                        RebuildUi();
+                    }
+                    finally
+                    {
+                        _dpiRebuilding = false;
+                    }
+                    return;
+                }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
         /// <summary>按 96 DPI 设计像素创建四边边距。</summary>
         /// <param name="left">左边距。</param>
         /// <param name="top">上边距。</param>
@@ -537,7 +599,7 @@ namespace GohFrameTune.App
             Panel page = CreatePage();
             FlowLayoutPanel stack = AddStack(page);
             SurfaceCard languageCard = CreateSettingCard(
-                "settings.language", "settings.language.hint", 112);
+                "settings.language", "settings.language.hint", 120);
             _languageSegment = new SegmentedControl();
             _languageSegment.Dock = DockStyle.Top;
             _languageSegment.Height = S(34);
@@ -592,7 +654,7 @@ namespace GohFrameTune.App
             stack.Controls.Add(installCard);
 
             SurfaceCard autoCard = CreateSettingCard(
-                "settings.auto_scan_before_confirm", string.Empty, 104);
+                "settings.auto_scan_before_confirm", string.Empty, 116);
             TableLayoutPanel autoRow = new TableLayoutPanel();
             autoRow.Dock = DockStyle.Fill;
             autoRow.ColumnCount = 2;
@@ -665,7 +727,7 @@ namespace GohFrameTune.App
             RefreshGameDirLabel();
 
             SurfaceCard modsCard = CreateSettingCard(
-                "settings.open_mods", "settings.open_mods.hint", 112);
+                "settings.open_mods", "settings.open_mods.hint", 120);
             FlowLayoutPanel modsRow = new FlowLayoutPanel();
             modsRow.Dock = DockStyle.Fill;
             modsRow.FlowDirection = FlowDirection.LeftToRight;
@@ -680,7 +742,7 @@ namespace GohFrameTune.App
 
             SurfaceCard optionsCard = CreateSettingCard(
                 "settings.open_options_readonly",
-                "settings.open_options_readonly.hint", 112);
+                "settings.open_options_readonly.hint", 120);
             FlowLayoutPanel optionsRow = new FlowLayoutPanel();
             optionsRow.Dock = DockStyle.Fill;
             optionsRow.FlowDirection = FlowDirection.LeftToRight;
@@ -719,7 +781,7 @@ namespace GohFrameTune.App
             hero.FillColor = UiTheme.Card;
             hero.BorderColor = UiTheme.Border;
             hero.Radius = S(12);
-            hero.Height = S(116);
+            hero.Height = S(126);
             hero.Margin = SP(0, 0, 0, 10);
             BrandLogoView logo = new BrandLogoView();
             logo.SetBounds(S(20), S(18), S(92), S(92));
@@ -828,7 +890,12 @@ namespace GohFrameTune.App
             card.HintBelowHeader = true;
             card.AccentColor = UiTheme.Primary;
             card.Margin = SP(0, 0, 0, 10);
-            card.Height = S(124);
+            card.ApplyDpiScale(_dpiScale);
+            // ApplyHeaderPadding 的内边距同时包含实测标题栏高度与 S(4) 内容安全缝隙，
+            // 这里按 Padding.Top 精准补回，避免高 DPI 下正文被压缩。
+            int extraHeader = Math.Max(
+                0, card.Padding.Top - S(SurfaceCard.HeaderHeight));
+            card.Height = S(124) + extraHeader;
 
             Panel flow = new Panel();
             flow.Dock = DockStyle.Top;
@@ -1507,7 +1574,13 @@ namespace GohFrameTune.App
             SurfaceCard card = new SurfaceCard();
             card.Title = T(titleKey);
             card.Hint = string.IsNullOrEmpty(hintKey) ? string.Empty : T(hintKey);
-            card.Height = S(height);
+            card.Width = Math.Max(S(320), _pageHost == null ? S(820) : _pageHost.Width);
+            card.ApplyDpiScale(_dpiScale);
+            // ApplyHeaderPadding 的内边距同时包含实测标题栏高度与 S(4) 内容安全缝隙，
+            // 这里按 Padding.Top 精准补回，避免高 DPI 下正文被压缩。
+            int extraHeader = Math.Max(
+                0, card.Padding.Top - S(SurfaceCard.HeaderHeight));
+            card.Height = S(height) + extraHeader;
             card.Margin = SP(0, 0, 0, 10);
             return card;
         }

@@ -62,7 +62,9 @@ namespace GohFrameTune.App
                 throw new ArgumentNullException("current", "导出配置不能为空");
             }
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T(TitleKey);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -70,10 +72,16 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(740), S(520));
-            MinimumSize = new Size(S(640), S(450));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    740, 520, 640, 450, false, 740, 520),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             Padding = new Padding(0);
-            AutoScaleMode = AutoScaleMode.Dpi;
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
@@ -157,6 +165,20 @@ namespace GohFrameTune.App
 
         /// <summary>导入成功后还原出的配置；导出或未确认时为 null。</summary>
         public FrameTuneConfig ResultConfig { get; private set; }
+
+        /// <summary>跨屏 DPI 变化时重新钳制窗口边界，避免底栏按钮移出屏幕。</summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)
+            {
+                base.WndProc(ref m);
+                _dpiScale = UiTheme.HandleFixedDialogDpiChanged(
+                    this, m, _dpiScale, 740, 520, 640, 450);
+                return;
+            }
+            base.WndProc(ref m);
+        }
 
         private bool IsImport
         {
@@ -451,7 +473,9 @@ namespace GohFrameTune.App
             _result = result;
             _language = Localization.NormalizeLanguage(language);
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T("dialog.publish.title");
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -459,8 +483,15 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(700), S(448));
-            MinimumSize = new Size(S(620), S(420));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    700, 448, 620, 420, false, 700, 448),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
@@ -507,6 +538,20 @@ namespace GohFrameTune.App
             Controls.Add(root);
             AcceptButton = close;
             CancelButton = close;
+        }
+
+        /// <summary>跨屏 DPI 变化时重新钳制窗口边界，避免底栏按钮移出屏幕。</summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)
+            {
+                base.WndProc(ref m);
+                _dpiScale = UiTheme.HandleFixedDialogDpiChanged(
+                    this, m, _dpiScale, 700, 448, 620, 420);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>按 96 DPI 设计像素创建控件尺寸。</summary>
@@ -698,7 +743,9 @@ namespace GohFrameTune.App
             _gameDir = gameDir == null ? string.Empty : gameDir;
             _language = Localization.NormalizeLanguage(language);
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T("dialog.cleanup.title");
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -706,8 +753,15 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(760), S(520));
-            MinimumSize = new Size(S(680), S(460));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    760, 520, 680, 460, false, 760, 520),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
@@ -781,6 +835,20 @@ namespace GohFrameTune.App
             Controls.Add(root);
             CancelButton = cancel;
             RefreshList();
+        }
+
+        /// <summary>跨屏 DPI 变化时重新钳制窗口边界，避免底栏按钮移出屏幕。</summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)
+            {
+                base.WndProc(ref m);
+                _dpiScale = UiTheme.HandleFixedDialogDpiChanged(
+                    this, m, _dpiScale, 760, 520, 680, 460);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>按 96 DPI 设计像素创建控件尺寸。</summary>
@@ -1015,7 +1083,9 @@ namespace GohFrameTune.App
         {
             _language = Localization.NormalizeLanguage(language);
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T("profile.slot.save_title");
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -1023,7 +1093,15 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(480), S(214));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    480, 214, 420, 200, false, 480, 214),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             Padding = new Padding(0);
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
@@ -1102,6 +1180,20 @@ namespace GohFrameTune.App
 
         /// <summary>确认后的规范化方案名称；取消时为空字符串。</summary>
         public string ProfileName { get; private set; }
+
+        /// <summary>跨屏 DPI 变化时重新钳制窗口边界，避免底栏按钮移出屏幕。</summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)
+            {
+                base.WndProc(ref m);
+                _dpiScale = UiTheme.HandleFixedDialogDpiChanged(
+                    this, m, _dpiScale, 480, 214, 420, 200);
+                return;
+            }
+            base.WndProc(ref m);
+        }
 
         /// <summary>按 96 DPI 设计像素创建控件尺寸。</summary>
         /// <param name="px">96 DPI 下的设计像素。</param>
@@ -1203,7 +1295,9 @@ namespace GohFrameTune.App
             _language = Localization.NormalizeLanguage(language);
             _qrImage = LoadSponsorQrImage();
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = T("sponsor.title");
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -1211,8 +1305,15 @@ namespace GohFrameTune.App
             ShowIcon = true;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(S(560), S(686));
-            MinimumSize = new Size(S(500), S(620));
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ClampMetricsToWorkingRatio(
+                UiTheme.ComputeAdaptiveWindowMetrics(
+                    workingArea, _dpiScale,
+                    560, 686, 500, 620, false, 560, 686),
+                workingArea, 0.92);
+            ClientSize = metrics.InitialSize;
+            MinimumSize = metrics.MinimumSize;
             Padding = new Padding(0);
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
@@ -1239,6 +1340,20 @@ namespace GohFrameTune.App
             root.Controls.Add(BuildFooter(), 0, 3);
             Controls.Add(root);
             CancelButton = null;
+        }
+
+        /// <summary>跨屏 DPI 变化时重新钳制窗口边界，避免底栏按钮移出屏幕。</summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0)
+            {
+                base.WndProc(ref m);
+                _dpiScale = UiTheme.HandleFixedDialogDpiChanged(
+                    this, m, _dpiScale, 560, 686, 500, 620);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>

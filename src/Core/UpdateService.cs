@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GohFrameTune.Core
 {
@@ -33,6 +34,18 @@ namespace GohFrameTune.Core
     /// <returns>完整响应字节。</returns>
     public delegate byte[] UpdateFetchBytes(
         string url, IDictionary<string, string> headers, int timeoutMs, int maxBytes);
+
+    /// <summary>
+    /// 仅供更新检测使用的只读重定向解析委托；生产默认实现为
+    /// <see cref="UpdateService.DefaultResolveRedirectLocation"/>，
+    /// 测试可注入离线替代实现以完全避免真实网络请求。
+    /// </summary>
+    /// <param name="url">绝对 HTTPS 地址。</param>
+    /// <param name="headers">请求头；允许为 null。</param>
+    /// <param name="timeoutMs">连接与读写超时毫秒数。</param>
+    /// <returns>首个白名单 HTTPS 跳转绝对地址；服务端直接返回 200 时返回 null。</returns>
+    public delegate string UpdateResolveRedirectLocation(
+        string url, IDictionary<string, string> headers, int timeoutMs);
 
     /// <summary>
     /// 严格语义化版本解析结果；支持可选 v/V 前缀与 -prerelease 后缀。
@@ -455,7 +468,43 @@ namespace GohFrameTune.Core
         /// <summary>单次检测允许的最大重定向跳数。</summary>
         public const int MaxRedirectCount = 5;
 
+        /// <summary>官方网页与 Atom 订阅响应的安全上限：512 KB。</summary>
+        public const int MaxWebResponseBytes = 512 * 1024;
+
         private const string ApiAccept = "application/vnd.github+json";
+        private const string WebAccept = "text/html";
+        private const string AtomAccept =
+            "application/atom+xml, application/xml;q=0.9, */*;q=0.8";
+        private const string ReleaseTagMarker = "/releases/tag/";
+
+        /// <summary>精确匹配本项目 Release 下载路径的 href。</summary>
+        private static readonly Regex ExactDownloadHrefPattern = new Regex(
+            "href=\"(/otto-karius/GOH_FrameTune/releases/download/[^\"]+)\"",
+            RegexOptions.CultureInvariant);
+
+        /// <summary>通用匹配任意仓库 Release 下载路径的 href，作为精确匹配的兜底。</summary>
+        private static readonly Regex GenericDownloadHrefPattern = new Regex(
+            "href=\"(/[^\"]+/releases/download/[^\"]+)\"",
+            RegexOptions.CultureInvariant);
+
+        private static readonly Regex AtomEntryPattern = new Regex(
+            "<entry\\b[^>]*>(.*?)</entry>",
+            RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+        private static readonly Regex AtomUpdatedPattern = new Regex(
+            "<updated\\b[^>]*>(.*?)</updated>",
+            RegexOptions.Singleline | RegexOptions.CultureInvariant
+                | RegexOptions.IgnoreCase);
+
+        private static readonly Regex AtomTitlePattern = new Regex(
+            "<title\\b[^>]*>(.*?)</title>",
+            RegexOptions.Singleline | RegexOptions.CultureInvariant
+                | RegexOptions.IgnoreCase);
+
+        private static readonly Regex AtomContentPattern = new Regex(
+            "<content\\b[^>]*>(.*?)</content>",
+            RegexOptions.Singleline | RegexOptions.CultureInvariant
+                | RegexOptions.IgnoreCase);
 
         /// <summary>
         /// 判断地址是否为可信的 GitHub HTTPS 直链：
@@ -587,6 +636,71 @@ namespace GohFrameTune.Core
         }
 
         /// <summary>
+        /// 生产默认重定向解析实现：发起一次只读 GET，禁止自动跟随，仅返回首个
+        /// 白名单 HTTPS 跳转地址；官方网页直接返回 200 时返回 null。
+        /// 不读取、不下载发布页正文，避免为解析一个 tag 而拉取大网页。
+        /// </summary>
+        /// <param name="url">初始绝对 HTTPS 地址。</param>
+        /// <param name="headers">请求头；允许为 null。</param>
+        /// <param name="timeoutMs">超时毫秒数；非正数时使用默认值。</param>
+        /// <returns>重定向绝对地址；直接返回 200 时返回 null。</returns>
+        public static string DefaultResolveRedirectLocation(
+            string url, IDictionary<string, string> headers, int timeoutMs)
+        {
+            if (!IsSafeGitHubHttpsUrl(url))
+            {
+                throw new SecurityException("已拦截不安全的非 HTTPS 或非 GitHub 白名单地址。");
+            }
+            if (timeoutMs <= 0)
+            {
+                timeoutMs = DefaultTimeoutMs;
+            }
+            EnableModernTls();
+
+            Uri current = new Uri(url, UriKind.Absolute);
+            HttpWebRequest request = CreateRequest(current, headers, timeoutMs);
+            HttpWebResponse response = null;
+            try
+            {
+                response = (HttpWebResponse)request.GetResponse();
+                int status = (int)response.StatusCode;
+                if (IsRedirectStatus(status))
+                {
+                    string location = response.Headers["Location"];
+                    if (string.IsNullOrWhiteSpace(location))
+                    {
+                        throw new WebException(
+                            "GitHub 重定向缺少 Location 响应头。",
+                            WebExceptionStatus.ProtocolError);
+                    }
+                    Uri next;
+                    if (!Uri.TryCreate(current, location, out next)
+                        || !IsSafeGitHubHttpsUrl(next.AbsoluteUri))
+                    {
+                        throw new SecurityException(
+                            "已拦截不安全的非 HTTPS 或非 GitHub 白名单重定向地址。");
+                    }
+                    return next.AbsoluteUri;
+                }
+                if (status == 200)
+                {
+                    // 仓库无正式 Release 时 /releases/latest 直接返回 200 列表页。
+                    return null;
+                }
+                throw new WebException(
+                    "GitHub 返回 HTTP " + status.ToString(CultureInfo.InvariantCulture),
+                    WebExceptionStatus.ProtocolError);
+            }
+            finally
+            {
+                if (response != null)
+                {
+                    response.Close();
+                }
+            }
+        }
+
+        /// <summary>
         /// 执行一次纯手动更新检测；只有本方法会发起 HTTP GET。
         /// 所有网络、HTTP 与解析异常都收敛为 Status=Error，绝不向外抛出未捕获异常。
         /// </summary>
@@ -600,7 +714,8 @@ namespace GohFrameTune.Core
         }
 
         /// <summary>
-        /// 使用可注入抓取器执行更新检测；仅供测试或离线验证，生产调用请使用两参数重载。
+        /// 使用可注入抓取器执行更新检测；仅供测试或离线验证。
+        /// 三参数重载不注入网页重定向解析器，旧离线测试绝不会触发真实网络请求。
         /// </summary>
         /// <param name="currentVersion">当前程序版本。</param>
         /// <param name="language">错误消息语言。</param>
@@ -608,6 +723,22 @@ namespace GohFrameTune.Core
         /// <returns>完整检测结果。</returns>
         public static UpdateCheckResult CheckLatest(
             string currentVersion, string language, UpdateFetchBytes fetch)
+        {
+            return CheckLatest(currentVersion, language, fetch, null);
+        }
+
+        /// <summary>
+        /// 使用可注入抓取器与重定向解析器执行更新检测。API 匿名限流或响应畸形时，
+        /// 自动尝试 GitHub 官方网页只读降级通道；生产模式才默认绑定真实解析器。
+        /// </summary>
+        /// <param name="currentVersion">当前程序版本。</param>
+        /// <param name="language">错误消息语言。</param>
+        /// <param name="fetch">字节抓取器；为 null 时使用默认 HTTPS 实现。</param>
+        /// <param name="resolveRedirect">重定向解析器；为 null 时禁用网页降级通道。</param>
+        /// <returns>完整检测结果。</returns>
+        public static UpdateCheckResult CheckLatest(
+            string currentVersion, string language, UpdateFetchBytes fetch,
+            UpdateResolveRedirectLocation resolveRedirect)
         {
             Localization text = new Localization(language);
             UpdateCheckResult result = new UpdateCheckResult();
@@ -621,9 +752,16 @@ namespace GohFrameTune.Core
             }
             result.CurrentVersion = current.Normalized;
 
+            // 只有生产模式（未注入 fetch）才默认绑定真实网页重定向解析器；
+            // 旧离线测试即使只注入 fetch，也绝不会意外发起真实网络请求。
             if (fetch == null)
             {
                 fetch = new UpdateFetchBytes(DefaultFetchBytes);
+                if (resolveRedirect == null)
+                {
+                    resolveRedirect = new UpdateResolveRedirectLocation(
+                        DefaultResolveRedirectLocation);
+                }
             }
 
             try
@@ -642,6 +780,17 @@ namespace GohFrameTune.Core
                 }
                 string json = new UTF8Encoding(false, true).GetString(payload);
                 FillReleaseResult(result, json, current, text, fetch);
+                if (result.Status == UpdateCheckStatus.Error
+                    && resolveRedirect != null)
+                {
+                    // 畸形 tag 等解析失败同样允许一次只读网页降级。
+                    UpdateCheckResult webResult = TryCheckViaGitHubWeb(
+                        current, fetch, resolveRedirect);
+                    if (webResult != null)
+                    {
+                        return webResult;
+                    }
+                }
                 return result;
             }
             catch (SecurityException)
@@ -650,7 +799,20 @@ namespace GohFrameTune.Core
             }
             catch (WebException ex)
             {
-                return Fail(result, DescribeWebException(ex, text));
+                // 先判断是否值得降级，再生成原始错误提示；DescribeWebException 会关闭响应。
+                bool tryWeb = resolveRedirect != null
+                    && ShouldTryGitHubWebFallback(ex);
+                string message = DescribeWebException(ex, text);
+                if (tryWeb)
+                {
+                    UpdateCheckResult webResult = TryCheckViaGitHubWeb(
+                        current, fetch, resolveRedirect);
+                    if (webResult != null)
+                    {
+                        return webResult;
+                    }
+                }
+                return Fail(result, message);
             }
             catch (TimeoutException)
             {
@@ -662,15 +824,21 @@ namespace GohFrameTune.Core
             }
             catch (DecoderFallbackException ex)
             {
-                return Fail(result, Format(text, "update.err.parse", ex.Message));
+                return FailAfterWebFallback(
+                    result, current, text, fetch, resolveRedirect,
+                    Format(text, "update.err.parse", ex.Message));
             }
             catch (ConfigValidationException ex)
             {
-                return Fail(result, Format(text, "update.err.parse", ex.Message));
+                return FailAfterWebFallback(
+                    result, current, text, fetch, resolveRedirect,
+                    Format(text, "update.err.parse", ex.Message));
             }
             catch (FormatException ex)
             {
-                return Fail(result, Format(text, "update.err.parse", ex.Message));
+                return FailAfterWebFallback(
+                    result, current, text, fetch, resolveRedirect,
+                    Format(text, "update.err.parse", ex.Message));
             }
             catch (IOException ex)
             {
@@ -680,6 +848,431 @@ namespace GohFrameTune.Core
             {
                 return Fail(result, Format(text, "update.err.unknown", ex.Message));
             }
+        }
+
+        /// <summary>
+        /// 解析类失败后的统一收口：先尝试网页只读降级，仍失败则返回原始解析错误。
+        /// </summary>
+        private static UpdateCheckResult FailAfterWebFallback(
+            UpdateCheckResult result, ParsedSemVer current, Localization text,
+            UpdateFetchBytes fetch, UpdateResolveRedirectLocation resolveRedirect,
+            string message)
+        {
+            if (resolveRedirect != null)
+            {
+                UpdateCheckResult webResult = TryCheckViaGitHubWeb(
+                    current, fetch, resolveRedirect);
+                if (webResult != null)
+                {
+                    return webResult;
+                }
+            }
+            return Fail(result, message);
+        }
+
+        /// <summary>
+        /// 判断 API 的 WebException 是否应触发网页降级：优先读取真实 HTTP 状态码，
+        /// 403/429 等一切非 200 都降级；无法读取响应时仅协议错误降级，超时不降级。
+        /// </summary>
+        private static bool ShouldTryGitHubWebFallback(WebException ex)
+        {
+            HttpWebResponse response = ex.Response as HttpWebResponse;
+            if (response == null)
+            {
+                return ex.Status == WebExceptionStatus.ProtocolError;
+            }
+            try
+            {
+                return (int)response.StatusCode != 200;
+            }
+            catch (Exception)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// 官方网页只读降级通道：先解析 /releases/latest 的权威跳转取得 tag，
+        /// 再按需只读补充附件与 Atom 更新说明；任何增强步骤失败都不抹杀新版本。
+        /// </summary>
+        /// <param name="current">当前版本。</param>
+        /// <param name="fetch">字节抓取器。</param>
+        /// <param name="resolveRedirect">重定向解析器。</param>
+        /// <returns>降级成功时返回结果；通道失败时返回 null。</returns>
+        private static UpdateCheckResult TryCheckViaGitHubWeb(
+            ParsedSemVer current, UpdateFetchBytes fetch,
+            UpdateResolveRedirectLocation resolveRedirect)
+        {
+            try
+            {
+                Dictionary<string, string> headers = CreateReadOnlyHeaders(WebAccept);
+                string redirectUrl = resolveRedirect(
+                    Product.GitHubLatestReleaseWebUrl, headers, DefaultTimeoutMs);
+                UpdateCheckResult result = new UpdateCheckResult();
+                result.CurrentVersion = current.Normalized;
+                if (redirectUrl == null)
+                {
+                    // 仓库尚无正式 Release：当前版本即视为最新，不再发起任何请求。
+                    result.Status = UpdateCheckStatus.UpToDate;
+                    result.LatestVersion = current.Normalized;
+                    result.ReleaseName = Product.AppName + " " + current.Normalized;
+                    result.ReleaseUrl = Product.GitHubReleasesPageUrl;
+                    return result;
+                }
+                if (!IsSafeGitHubHttpsUrl(redirectUrl))
+                {
+                    return null;
+                }
+                Uri redirectUri;
+                if (!Uri.TryCreate(redirectUrl, UriKind.Absolute, out redirectUri))
+                {
+                    return null;
+                }
+                string tag = ExtractReleaseTag(redirectUri.AbsolutePath);
+                ParsedSemVer latest;
+                if (tag.Length == 0
+                    || !ParsedSemVer.TryParseSemVer(tag, out latest))
+                {
+                    return null;
+                }
+
+                result.TagName = tag;
+                result.LatestVersion = latest.Normalized;
+                result.ReleaseName = Product.AppName + " " + tag;
+                result.ReleaseUrl = redirectUrl;
+                if (ParsedSemVer.CompareSemVer(
+                    latest.Normalized, current.Normalized) <= 0)
+                {
+                    // 已是最新时立即返回，绝不再请求 expanded_assets / Atom / SHA。
+                    result.Status = UpdateCheckStatus.UpToDate;
+                    return result;
+                }
+
+                result.Status = UpdateCheckStatus.UpdateAvailable;
+                TryFillWebAssets(result, tag, fetch);
+                TryFillWebNotes(result, tag, fetch);
+                return result;
+            }
+            catch (Exception)
+            {
+                // 网页通道失败由调用方回退到原始 API 限流或网络错误提示。
+                return null;
+            }
+        }
+
+        /// <summary>构造只读 GitHub 请求头。</summary>
+        private static Dictionary<string, string> CreateReadOnlyHeaders(string accept)
+        {
+            Dictionary<string, string> headers =
+                new Dictionary<string, string>(StringComparer.Ordinal);
+            headers["User-Agent"] = "GOHFrameTune/" + Product.AppVersion;
+            headers["Accept"] = accept;
+            return headers;
+        }
+
+        /// <summary>从 /releases/tag/ 路径中提取并 URL 解码末尾 tag。</summary>
+        private static string ExtractReleaseTag(string absolutePath)
+        {
+            if (string.IsNullOrEmpty(absolutePath))
+            {
+                return string.Empty;
+            }
+            int marker = absolutePath.IndexOf(
+                ReleaseTagMarker, StringComparison.OrdinalIgnoreCase);
+            if (marker < 0)
+            {
+                return string.Empty;
+            }
+            string raw = absolutePath.Substring(marker + ReleaseTagMarker.Length);
+            int slash = raw.IndexOf('/');
+            if (slash >= 0)
+            {
+                raw = raw.Substring(0, slash);
+            }
+            if (raw.Length == 0)
+            {
+                return string.Empty;
+            }
+            try
+            {
+                return Uri.UnescapeDataString(raw);
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 只读拉取 expanded_assets 页面并解析下载路径；失败时静默保留新版本。
+        /// </summary>
+        private static void TryFillWebAssets(
+            UpdateCheckResult result, string tag, UpdateFetchBytes fetch)
+        {
+            try
+            {
+                string url = Product.GitHubReleasesPageUrl
+                    + "/expanded_assets/" + Uri.EscapeDataString(tag);
+                byte[] payload = fetch(
+                    url, CreateReadOnlyHeaders(WebAccept),
+                    DefaultTimeoutMs, MaxWebResponseBytes);
+                if (payload == null || payload.Length == 0)
+                {
+                    return;
+                }
+                string html = new UTF8Encoding(false, true).GetString(payload);
+                List<ReleaseAssetInfo> assets = ParseExpandedAssets(html);
+                if (assets.Count == 0)
+                {
+                    return;
+                }
+                result.Assets = new ReadOnlyCollection<ReleaseAssetInfo>(assets);
+                SelectReleaseAssets(result, assets);
+                TryFetchSha256(result, assets, fetch);
+            }
+            catch (Exception)
+            {
+                // 附件增强只是可选信息，任何失败都不得抹杀已发现的新版本。
+            }
+        }
+
+        /// <summary>用精确 href 正则解析 Release 下载路径，并逐条做白名单校验与去重。</summary>
+        private static List<ReleaseAssetInfo> ParseExpandedAssets(string html)
+        {
+            List<ReleaseAssetInfo> assets = new List<ReleaseAssetInfo>();
+            if (string.IsNullOrEmpty(html))
+            {
+                return assets;
+            }
+            MatchCollection matches = ExactDownloadHrefPattern.Matches(html);
+            if (matches.Count == 0)
+            {
+                matches = GenericDownloadHrefPattern.Matches(html);
+            }
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int index = 0; index < matches.Count; index++)
+            {
+                string path = matches[index].Groups[1].Value;
+                if (path.Length == 0)
+                {
+                    continue;
+                }
+                // HTML 属性中的 &amp; 还原为查询串分隔符，再拼成绝对地址。
+                path = path.Replace("&amp;", "&");
+                string absolute = "https://github.com" + path;
+                if (!IsSafeGitHubHttpsUrl(absolute))
+                {
+                    continue;
+                }
+                if (!seen.Add(absolute))
+                {
+                    continue;
+                }
+                string name = ExtractAssetFileName(absolute);
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+                assets.Add(new ReleaseAssetInfo(name, absolute, 0L));
+            }
+            return assets;
+        }
+
+        /// <summary>从下载地址末尾提取 URL 解码后的文件名。</summary>
+        private static string ExtractAssetFileName(string absoluteUrl)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(absoluteUrl, UriKind.Absolute, out uri))
+            {
+                return string.Empty;
+            }
+            string path = uri.AbsolutePath;
+            int slash = path.LastIndexOf('/');
+            string raw = slash < 0 ? path : path.Substring(slash + 1);
+            if (raw.Length == 0)
+            {
+                return string.Empty;
+            }
+            try
+            {
+                return Uri.UnescapeDataString(raw);
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 只读拉取 releases.atom 并补充发布时间、展示名称与纯文本更新说明；
+        /// 不使用 System.Xml，任何失败均静默保留已有结果。
+        /// </summary>
+        private static void TryFillWebNotes(
+            UpdateCheckResult result, string tag, UpdateFetchBytes fetch)
+        {
+            try
+            {
+                byte[] payload = fetch(
+                    Product.GitHubReleasesAtomUrl,
+                    CreateReadOnlyHeaders(AtomAccept),
+                    DefaultTimeoutMs, MaxWebResponseBytes);
+                if (payload == null || payload.Length == 0)
+                {
+                    return;
+                }
+                string atom = new UTF8Encoding(false, true).GetString(payload);
+                string entry = FindAtomEntry(atom, tag);
+                if (entry == null)
+                {
+                    return;
+                }
+                Match updated = AtomUpdatedPattern.Match(entry);
+                if (updated.Success)
+                {
+                    string publishedAt = updated.Groups[1].Value.Trim();
+                    if (publishedAt.Length > 0)
+                    {
+                        result.PublishedAt = publishedAt;
+                    }
+                }
+                Match title = AtomTitlePattern.Match(entry);
+                if (title.Success)
+                {
+                    string releaseName = CleanAtomText(title.Groups[1].Value);
+                    if (releaseName.Length > 0)
+                    {
+                        result.ReleaseName = releaseName;
+                    }
+                }
+                Match content = AtomContentPattern.Match(entry);
+                if (content.Success)
+                {
+                    string notes = ConvertHtmlToPlainText(
+                        DecodeHtmlEntities(content.Groups[1].Value));
+                    if (notes.Length > 0)
+                    {
+                        result.Notes = notes;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // 更新说明只是增强信息，解析失败时保留新版本与已解析的附件。
+            }
+        }
+
+        /// <summary>在 Atom 中查找包含目标 tag 链接的 entry 正文。</summary>
+        private static string FindAtomEntry(string atom, string tag)
+        {
+            if (string.IsNullOrEmpty(atom) || string.IsNullOrEmpty(tag))
+            {
+                return null;
+            }
+            string marker = ReleaseTagMarker + tag;
+            string encodedMarker = ReleaseTagMarker + Uri.EscapeDataString(tag);
+            MatchCollection entries = AtomEntryPattern.Matches(atom);
+            for (int index = 0; index < entries.Count; index++)
+            {
+                string entry = entries[index].Groups[1].Value;
+                if (entry.IndexOf(marker, StringComparison.Ordinal) >= 0
+                    || entry.IndexOf(encodedMarker, StringComparison.Ordinal) >= 0)
+                {
+                    return entry;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>解码 XML/HTML 实体；支持命名实体与十进制/十六进制数字实体。</summary>
+        private static string DecodeHtmlEntities(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+            string text = value;
+            text = text.Replace("&lt;", "<");
+            text = text.Replace("&gt;", ">");
+            text = text.Replace("&quot;", "\"");
+            text = text.Replace("&apos;", "'");
+            text = text.Replace("&#39;", "'");
+            text = Regex.Replace(
+                text, "&#x([0-9a-fA-F]{1,6});", DecodeHexEntity,
+                RegexOptions.CultureInvariant);
+            text = Regex.Replace(
+                text, "&#([0-9]{1,7});", DecodeDecimalEntity,
+                RegexOptions.CultureInvariant);
+            text = text.Replace("&amp;", "&");
+            return text;
+        }
+
+        /// <summary>解码单个十六进制数字实体。</summary>
+        private static string DecodeHexEntity(Match match)
+        {
+            return DecodeCodePoint(
+                match, NumberStyles.HexNumber, match.Groups[1].Value);
+        }
+
+        /// <summary>解码单个十进制数字实体。</summary>
+        private static string DecodeDecimalEntity(Match match)
+        {
+            return DecodeCodePoint(
+                match, NumberStyles.Integer, match.Groups[1].Value);
+        }
+
+        /// <summary>把合法 Unicode 码点转换为字符串；越界或代理区保留原实体。</summary>
+        private static string DecodeCodePoint(
+            Match match, NumberStyles style, string raw)
+        {
+            try
+            {
+                int code = int.Parse(raw, style, CultureInfo.InvariantCulture);
+                if (code <= 0 || code > 0x10FFFF)
+                {
+                    return match.Value;
+                }
+                return char.ConvertFromUtf32(code);
+            }
+            catch (Exception)
+            {
+                return match.Value;
+            }
+        }
+
+        /// <summary>
+        /// 把 Atom 中的 HTML 正文转换为干净纯文本：换行标签转行、剥离其余标签、
+        /// 折叠多余空行与行尾空白。
+        /// </summary>
+        private static string ConvertHtmlToPlainText(string html)
+        {
+            if (string.IsNullOrEmpty(html))
+            {
+                return string.Empty;
+            }
+            RegexOptions options =
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            string text = Regex.Replace(html, "<br\\s*/?>", "\n", options);
+            text = Regex.Replace(text, "<li\\b[^>]*>", "\n", options);
+            text = Regex.Replace(text, "<p\\b[^>]*>", "\n\n", options);
+            text = Regex.Replace(
+                text,
+                "</(?:p|li|h[1-6]|ul|ol|div|blockquote|tr)\\s*>",
+                "\n", options);
+            text = Regex.Replace(text, "<[^>]+>", string.Empty, options);
+            text = text.Replace("\r\n", "\n").Replace('\r', '\n');
+            text = Regex.Replace(text, "[ \t]+\n", "\n", options);
+            text = Regex.Replace(text, "\n{3,}", "\n\n", options);
+            return text.Trim();
+        }
+
+        /// <summary>解码实体并剥离标签，把 Atom 标题收敛为单行纯文本。</summary>
+        private static string CleanAtomText(string value)
+        {
+            string text = Regex.Replace(
+                DecodeHtmlEntities(value), "<[^>]+>", string.Empty,
+                RegexOptions.CultureInvariant);
+            return Regex.Replace(
+                text, "\\s+", " ", RegexOptions.CultureInvariant).Trim();
         }
 
         /// <summary>把 GitHub Release JSON 填充为结果；版本非法时直接返回失败。</summary>
@@ -751,7 +1344,8 @@ namespace GohFrameTune.Core
             UpdateCheckResult result, List<ReleaseAssetInfo> assets,
             UpdateFetchBytes fetch)
         {
-            ReleaseAssetInfo shaAsset = FindSha256Asset(assets, result.SetupAsset);
+            ReleaseAssetInfo shaAsset = FindSha256Asset(
+                assets, result.SetupAsset, result.PortableAsset);
             if (shaAsset == null)
             {
                 return;
@@ -783,27 +1377,50 @@ namespace GohFrameTune.Core
             }
         }
 
-        /// <summary>优先匹配 SetupAsset 同名 .sha256，否则回退首个合规小体积 .sha256。</summary>
+        /// <summary>
+        /// 优先匹配 Setup 同名 .sha256，其次匹配 Portable 同名 .sha256，
+        /// 最后回退首个合规小体积 .sha256；兼容仅有便携版的 Release。
+        /// </summary>
         private static ReleaseAssetInfo FindSha256Asset(
-            List<ReleaseAssetInfo> assets, ReleaseAssetInfo setupAsset)
+            List<ReleaseAssetInfo> assets, ReleaseAssetInfo setupAsset,
+            ReleaseAssetInfo portableAsset)
         {
-            if (setupAsset != null)
+            ReleaseAssetInfo companion = FindCompanionSha256(assets, setupAsset);
+            if (companion != null)
             {
-                string wanted = setupAsset.Name + ".sha256";
-                for (int index = 0; index < assets.Count; index++)
-                {
-                    ReleaseAssetInfo asset = assets[index];
-                    if (IsSha256Asset(asset)
-                        && string.Equals(asset.Name, wanted, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return asset;
-                    }
-                }
+                return companion;
+            }
+            companion = FindCompanionSha256(assets, portableAsset);
+            if (companion != null)
+            {
+                return companion;
             }
             for (int index = 0; index < assets.Count; index++)
             {
                 ReleaseAssetInfo asset = assets[index];
                 if (IsSha256Asset(asset))
+                {
+                    return asset;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>查找与指定附件同名的 .sha256 附件。</summary>
+        private static ReleaseAssetInfo FindCompanionSha256(
+            List<ReleaseAssetInfo> assets, ReleaseAssetInfo companion)
+        {
+            if (companion == null)
+            {
+                return null;
+            }
+            string wanted = companion.Name + ".sha256";
+            for (int index = 0; index < assets.Count; index++)
+            {
+                ReleaseAssetInfo asset = assets[index];
+                if (IsSha256Asset(asset)
+                    && string.Equals(
+                        asset.Name, wanted, StringComparison.OrdinalIgnoreCase))
                 {
                     return asset;
                 }

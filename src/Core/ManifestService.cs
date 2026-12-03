@@ -167,7 +167,7 @@ namespace GohFrameTune.Core
         public string Author { get; set; }
 
         /// <summary>
-        /// 产品版本；写入时固定为当前 2.2.2，读取时兼容历史三段语义化版本（如 2.0.0、2.1.0、2.2.0、2.2.1）。
+        /// 产品版本；写入时固定为当前 2.2.3，读取时兼容历史三段语义化版本（如 2.0.0、2.1.0、2.2.0、2.2.1、2.2.2）。
         /// </summary>
         public string Version { get; set; }
 
@@ -217,7 +217,7 @@ namespace GohFrameTune.Core
         public const string ManifestFileName = ".goh_frametune_manifest.json";
 
         /// <summary>
-        /// 归属清单允许的三段语义化版本格式；兼容历史 2.0.0、2.1.0、2.2.0、2.2.1 与当前 2.2.2。
+        /// 归属清单允许的三段语义化版本格式；兼容历史 2.0.0、2.1.0、2.2.0、2.2.1、2.2.2 与当前 2.2.3。
         /// </summary>
         private static readonly Regex SemanticVersionPattern = new Regex(
             @"^\d+\.\d+\.\d+$", RegexOptions.CultureInvariant);
@@ -1044,12 +1044,12 @@ namespace GohFrameTune.Core
             {
                 throw new ManifestException("归属清单 author 必须为 otto karius");
             }
-            // 只校验三段语义化版本格式，使 2.0.0 / 2.1.0 / 2.2.0 旧清单可继续被识别与覆盖。
+            // 只校验三段语义化版本格式，使 2.0.0 / 2.1.0 / 2.2.0 / 2.2.1 / 2.2.2 旧清单可继续被识别与覆盖。
             if (manifest.Version.Length == 0
                 || !SemanticVersionPattern.IsMatch(manifest.Version))
             {
                 throw new ManifestException(
-                    "归属清单 version 必须是三段语义化版本，例如 2.0.0、2.1.0、2.2.0、2.2.1 或 2.2.2");
+                    "归属清单 version 必须是三段语义化版本，例如 2.0.0、2.1.0、2.2.0、2.2.1、2.2.2 或 2.2.3");
             }
             if (manifest.Author.Length == 0)
             {

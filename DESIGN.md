@@ -1,8 +1,8 @@
-# GOH FrameTune 2.2.2 · UI 方案 5 设计规范
+# GOH FrameTune 2.2.3 · UI 方案 5 设计规范
 
 > 精密光学深海蓝 + 晨雾光学浅色双主题  
 > 产品：GOH FrameTune  
-> 版本：2.2.2.0  
+> 版本：2.2.3.0  
 > 作者：otto karius  
 > 适用：《战争号令:地狱之门》 / Call to Arms - Gates of Hell: Ostfront v1.069.0  
 > 技术栈：C# 5 / .NET Framework 4.8 / WinForms / 高 DPI
@@ -19,7 +19,14 @@ GOH FrameTune 是一个**操作型工具**，不是游戏宣传页。界面的�
 4. 只读体检本机 `options.set` 的画质瓶颈；
 5. 安全生成、安装、预检、清理。
 
-v2.2.2 沿用 v2.2.0 引入的 **UI 方案 5：精密光学深海蓝**，并提供配套的 **晨雾光学浅色** 双主题。视觉语言来自精密光学仪器：深海蓝画布、冷青主色、等宽数值、细结构线与低饱和状态色。所有元素服务于“可测量、可预检、可回滚”的工具感，而不是堆叠游戏纹理、迷彩或发光效果。
+v2.2.3 沿用 v2.2.0 引入的 **UI 方案 5：精密光学深海蓝**，并提供配套的 **晨雾光学浅色** 双主题。视觉语言来自精密光学仪器：深海蓝画布、冷青主色、等宽数值、细结构线与低饱和状态色。所有元素服务于“可测量、可预检、可回滚”的工具感，而不是堆叠游戏纹理、迷彩或发光效果。
+
+### v2.2.3 版本亮点
+
+- **4K / 高 DPI 全自绘控件与窗口自适应**：标题栏、滑块、按钮、卡片与滚动区按真实字体和 DPI 实测重排；窗口在 1080p / 2K / 4K 下自动钳制到当前屏幕工作区，避免越界与内容裁切。
+- **跨屏 `WM_DPICHANGED` 安全重建**：主窗体、设置对话框与安装器统一先走 WinForms 默认 DPI 消息链，再按新屏幕工作区重新钳制最小尺寸与边界，跨屏拖动不会丢失安全边距。
+- **检测更新 API 403 网页只读无感降级**：`api.github.com` 匿名配额耗尽时，自动改用 `github.com/.../releases/latest` 官方网页跳转解析版本；仅在发现更高版本时才只读补齐附件与 Atom 更新说明，已是最新时立即返回。
+- **GitHub Release 便携版与 SHA-256**：正式 Release 提供 `*_Portable.zip` 与同名 `.sha256`；仅有便携版时也能正确识别，并继续以浏览器下载 + 本地哈希核对为安全边界。
 
 ### 设计原则
 
@@ -27,7 +34,7 @@ v2.2.2 沿用 v2.2.0 引入的 **UI 方案 5：精密光学深海蓝**，并提�
 - **数值可信**：比例参数以真实值保存，显示层才做百分比换算，绝不把 `0.95` 误写成 `95`。
 - **只读就是只读**：M7 页面没有开关、输入框或写入按钮；`options.set` 体检也只读。
 - **一次切换不丢工作**：中文 / EN、暗色 / 浅色、游戏 mods / 自定义目录切换时，保留全部输入、预检、体检结果、最近一次更新检测状态与日志。
-- **网络按需、只读**：核心功能完全离线运行，绝不上传本机文件或隐私；只有用户主动点击「关于 → 检测更新」时才通过 HTTPS 只读查询 GitHub Releases 公开版本信息，且应用内不下载远端文件。
+- **网络按需、只读**：核心功能完全离线运行，绝不上传本机文件或隐私；只有用户主动点击「关于 → 检测更新」时才通过 HTTPS 只读查询 GitHub Releases 公开版本信息（API 优先，403/429 时降级官方网页只读通道），且应用内不下载远端文件。
 - **确认式文案**：主按钮只表达一个明确动作——“确认并安装”或“确认并导出”，不出现含糊的“生成并安装”。
 - **原生桌面感**：使用 WinForms 原生输入控件与自绘卡片，保持键盘、焦点、DPI 与窗口行为可预期。
 
@@ -310,7 +317,7 @@ ICO 为真实二进制目录 + 7 个 PNG 帧：
 ### 8.1 顶部工具栏
 
 - 窗口标题（任务栏 / Alt+Tab）使用 `app.title`：中文 `GOH FrameTune — 地狱之门性能优化`，英文 `GOH FrameTune — Call to Arms - Gates of Hell: Ostfront Performance Tuner`。
-- 左侧：Logo 方案 B + `GOH FrameTune` + `v2.2.2` 版本徽章 + `by otto karius`；版本徽章与 `Product.AppVersion` 单一来源。
+- 左侧：Logo 方案 B + `GOH FrameTune` + `v2.2.3` 版本徽章 + `by otto karius`；版本徽章与 `Product.AppVersion` 单一来源。
 - 版本胶囊：自动检测游戏目录与 `resource/gamelogic.pak`；读取 `binaries/x64/call_to_arms.exe` 文件版本并把 `v1.0.6.9` 规范化为 `v1.069.0`。
 - 三档预设：轻度 / 中度 / 极致。
 - 右侧：`自动检测`、`浏览`、`设置` 与 `中文 / EN` 切换。
@@ -345,7 +352,7 @@ ICO 为真实二进制目录 + 7 个 PNG 帧：
 
 ## 9. 本机 options.set 只读画质瓶颈体检
 
-`src/Core/OptionsDiagnostic.cs` 是 v2.2.0 新增、2.2.2 继续保留的只读诊断核心：
+`src/Core/OptionsDiagnostic.cs` 是 v2.2.0 新增、2.2.3 继续保留的只读诊断核心：
 
 - 默认扫描 `Document\my games\gates of hell\profiles`；
 - 按 `LastWriteTimeUtc` 降序选择**最新**的 `options.set`；
@@ -396,7 +403,8 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
 网络与安全边界：
 
 - **纯手动**：只有用户点击「检测更新」才进入检测；没有启动自动检查、定时检查或后台轮询。
-- **只读 HTTPS GET**：只读取 GitHub Releases 公开元数据；主 API 响应上限 2 MB，可选 `.sha256` 文本上限 4 KB，超时 10 秒。
+- **只读 HTTPS GET**：只读取 GitHub Releases 公开元数据；主 API 响应上限 2 MB，可选 `.sha256` 文本上限 4 KB，网页降级与 Atom 响应上限各 512 KB，超时 10 秒。
+- **API 优先、网页只读降级**：优先请求 `api.github.com`；匿名配额返回 403/429 或响应畸形时，改用 `github.com/.../releases/latest` 的 302 跳转解析 tag。已是最新时立即返回，不再请求 `expanded_assets`、`releases.atom` 或 `.sha256`；发现新版本时才只读补齐附件与纯文本说明，任一增强步骤失败都不抹杀新版本与发布页按钮。
 - **域名白名单**：仅允许 `api.github.com`、`github.com` 与 `*.githubusercontent.com` 的 HTTPS 地址；拒绝 `http://`、空白/控制字符、userinfo、相似域名和未知域名，重定向逐跳校验且最多 5 跳。
 - **不上传、不落盘、不执行**：不发送本机文件、配置、路径、Mod 或隐私；不在应用内下载 EXE/ZIP，不写临时安装包，不启动远端程序。
 - **方案 A 浏览器下载**：所有发布页与附件链接统一交给默认浏览器；用户下载后用 Release 中的 `.sha256` 自行核对，降低内置下载器触发杀软误报的风险。
@@ -462,7 +470,7 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
 - 生成先写 staging，独立审计通过后才替换目标；失败自动回滚。
 - 覆盖只接受有效归属清单的托管目录；外源同名 Mod 硬拒绝。
 - 清理只调用 `AtomicPublisher.RemoveManagedMod`，自动跳过外源 Mod。
-- 归属清单当前写入 `2.2.2`，同时兼容 `2.0.0` / `2.1.0` / `2.2.0` / `2.2.1` 四代旧清单：可验证、可覆盖、可安全清理，并拒绝空值或非法版本。
+- 归属清单当前写入 `2.2.3`，同时兼容 `2.0.0` / `2.1.0` / `2.2.0` / `2.2.1` / `2.2.2` 五代旧清单：可验证、可覆盖、可安全清理，并拒绝空值或非法版本。
 - CLI 单独指定 `--output-dir` 时自动切换为自定义导出；与 `--install-to-game-mods` 同时出现时以退出码 `2` 拒绝。
 - M7 不生成 `resource/entity/fx/` 下任何文件。
 
@@ -471,7 +479,7 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
 - 核心生成、审计、发布、冲突扫描、分享码与 `options.set` 体检路径均不包含 HTTP 调用。
 - 唯一联网入口为关于页「检测更新」，且必须由用户点击；`UpdateService.CheckLatest` 不在静态构造函数、启动路径或后台定时器中调用。
 - `UpdateService.DefaultFetchBytes` 只执行 HTTPS GET：TLS 1.2/1.3、手动重定向、逐跳白名单、2 MB / 4 KB 上限与 10 秒超时。
-- 测试通过注入 `UpdateFetchBytes` 完全离线模拟 JSON、SHA-256、超时、超限与畸形响应；自动化测试绝不请求 `api.github.com` 或任何真实网络地址。
+- 测试通过注入 `UpdateFetchBytes` 与 `UpdateResolveRedirectLocation` 完全离线模拟 JSON、网页 302、SHA-256、超时、超限、403 限流、仅便携版附件与双通道失败；自动化测试绝不请求 `api.github.com` 或任何真实网络地址。
 - 更新结果只包含公开版本元数据，不采集主机名、用户名、路径、IP、Mod 列表或配置；应用内不下载、不写盘、不执行远端文件。
 
 > 核心功能完全离线运行，绝不上传本机文件或隐私；仅在用户主动点击「检测更新」时，通过 HTTPS 只读查询 GitHub Releases 公开版本信息。
@@ -522,7 +530,7 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
   - `IsCleanupButtonInRightPanel == true` 且 `IsCleanupButtonInLeftTools == false`；
   - `assets/app.ico` 精确 7 帧（16/24/32/48/64/128/256），逐帧宽高与数据完整。
 - 核心测试：
-  - 归属清单 2.2.2 写入，兼容 2.0.0 / 2.1.0 / 2.2.0 / 2.2.1 验证、覆盖与清理；
+  - 归属清单 2.2.3 写入，兼容 2.0.0 / 2.1.0 / 2.2.0 / 2.2.1 / 2.2.2 验证、覆盖与清理；
   - `UpdateService` SemVer 预发布权重与非法版本拒绝、GitHub HTTPS 白名单、v2.3.0 完整解析与附件过滤、第二跳 SHA-256、同版本/低版本不拉取 `.sha256`；
   - `UpdateService` 对 `SecurityException`、超时、超限、`FormatException`、畸形 JSON、非法 tag、空响应与 `WebException(Timeout)` 全部收敛为双语 `Error`，`ReleaseUrl` 安全回退；
   - Localization 精确断言中英顶栏标题、官方全称、作者行与定稿关于文案 A（不含被禁用的夸大表述）；
@@ -531,8 +539,8 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
   - CLI `--config` / `--export-config` / `--json` / `--output-dir` / `--install-to-game-mods` 互斥退出码 2，JSON 兼容输出完整保留。
 - 构建：`dist\GOHFrameTune.exe` 单文件；`dist\GOHFrameTune.exe.sha256` 为 64 位小写 SHA-256。
 - 打包：`package.cmd` 产出 Portable ZIP、Setup EXE 与各自 sidecar；`test.cmd` 校验哈希格式、沙盒解压 4 文件、静默安装后 EXE 哈希严格匹配、静默卸载后沙盒目录彻底清理。
-- 便携验证：复制 EXE 到 `%TEMP%` 后 `--version` 精确输出 `GOH FrameTune 2.2.2 — by otto karius`，严格 UTF-8，em dash 精确存在且无 U+FFFD。
-- 测试基线：**128 个用例全部通过，0 失败，0 跳过，0 编译警告**。
+- 便携验证：复制 EXE 到 `%TEMP%` 后 `--version` 精确输出 `GOH FrameTune 2.2.3 — by otto karius`，严格 UTF-8，em dash 精确存在且无 U+FFFD。
+- 测试基线：**135 个用例，134 通过、1 条跨引擎基线按 `GOH_PYTHON_BASELINE` 环境变量跳过，0 失败，0 编译警告**。
 - 工作区：无 `obj\`、无临时脚本/日志；仅保留交付源码、资产、测试、构建与文档。
 
 ---
@@ -541,10 +549,10 @@ M7 页面只负责展示与重新体检；体检结果不会写回 `options.set`
 
 ### 16.1 Portable 便携压缩包
 
-`dist\GOHFrameTune_v2.2.2_Portable.zip` 顶层为 `GOHFrameTune_v2.2.2_Portable\`，固定 4 个文件：
+`dist\GOHFrameTune_v2.2.3_Portable.zip` 顶层为 `GOHFrameTune_v2.2.3_Portable\`，固定 4 个文件：
 
 ```text
-GOHFrameTune_v2.2.2_Portable\
+GOHFrameTune_v2.2.3_Portable\
 ├─ GOHFrameTune.exe
 ├─ GOHFrameTune.exe.sha256
 ├─ README.md
@@ -557,7 +565,7 @@ GOHFrameTune_v2.2.2_Portable\
 
 ### 16.2 Setup 安装程序与安全卸载
 
-`dist\GOHFrameTune_v2.2.2_Setup.exe` 是同源单文件图形化安装器：
+`dist\GOHFrameTune_v2.2.3_Setup.exe` 是同源单文件图形化安装器：
 
 - 默认安装到 `%LOCALAPPDATA%\Programs\GOHFrameTune`，免 UAC；
 - 仅写 5 个程序文件、用户选择的桌面/开始菜单快捷方式与 HKCU 卸载信息；
@@ -566,8 +574,8 @@ GOHFrameTune_v2.2.2_Portable\
 - 静默验包命令（`0` 成功）：
 
 ```bat
-GOHFrameTune_v2.2.2_Setup.exe /silent /dir="%TEMP%\setup_sandbox" /no-shortcuts /no-registry /no-launch
-GOHFrameTune_v2.2.2_Setup.exe /uninstall /silent /dir="%TEMP%\setup_sandbox" /no-shortcuts /no-registry
+GOHFrameTune_v2.2.3_Setup.exe /silent /dir="%TEMP%\setup_sandbox" /no-shortcuts /no-registry /no-launch
+GOHFrameTune_v2.2.3_Setup.exe /uninstall /silent /dir="%TEMP%\setup_sandbox" /no-shortcuts /no-registry
 ```
 
 `test.cmd` 会将 Setup 复制到 `%TEMP%` 沙盒，依次执行上述命令，断言退出码为 `0`、安装后的 `GOHFrameTune.exe` SHA-256 与 `dist` 主程序严格一致，并确认卸载后沙盒目录彻底消失。

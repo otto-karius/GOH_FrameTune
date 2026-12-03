@@ -20,7 +20,7 @@ namespace GohFrameTune.Setup
     internal static class SetupInfo
     {
         /// <summary>语义化产品版本。</summary>
-        internal const string Version = "2.2.2";
+        internal const string Version = "2.2.3";
 
         /// <summary>产品短名称。</summary>
         internal const string ProductName = "GOH FrameTune";
@@ -30,19 +30,19 @@ namespace GohFrameTune.Setup
 
         /// <summary>中文安装标题。</summary>
         internal const string InstallTitleZh =
-            "GOH FrameTune v2.2.2 安装向导 — 地狱之门性能优化";
+            "GOH FrameTune v2.2.3 安装向导 — 地狱之门性能优化";
 
         /// <summary>英文安装标题。</summary>
         internal const string InstallTitleEn =
-            "GOH FrameTune v2.2.2 Setup — Call to Arms - Gates of Hell: Ostfront";
+            "GOH FrameTune v2.2.3 Setup — Call to Arms - Gates of Hell: Ostfront";
 
         /// <summary>中文卸载标题。</summary>
         internal const string UninstallTitleZh =
-            "GOH FrameTune v2.2.2 卸载向导 — 地狱之门性能优化";
+            "GOH FrameTune v2.2.3 卸载向导 — 地狱之门性能优化";
 
         /// <summary>英文卸载标题。</summary>
         internal const string UninstallTitleEn =
-            "GOH FrameTune v2.2.2 Uninstall — Call to Arms - Gates of Hell: Ostfront";
+            "GOH FrameTune v2.2.3 Uninstall — Call to Arms - Gates of Hell: Ostfront";
 
         /// <summary>主程序文件名。</summary>
         internal const string ExeFileName = "GOHFrameTune.exe";
@@ -1506,23 +1506,141 @@ namespace GohFrameTune.Setup
             {
                 return 1.0f;
             }
+            float scale = 0.0f;
+            if (control.IsHandleCreated)
+            {
+                try
+                {
+                    uint windowDpi = GetDpiForWindow(control.Handle);
+                    if (windowDpi > 0)
+                    {
+                        scale = windowDpi / 96.0f;
+                    }
+                }
+                catch (Exception)
+                {
+                    // 低版本 Windows 没有 GetDpiForWindow，继续回退。
+                }
+            }
+            if (scale < 1.0f || float.IsNaN(scale) || float.IsInfinity(scale))
+            {
+                scale = 0.0f;
+                try
+                {
+                    using (Graphics graphics = control.CreateGraphics())
+                    {
+                        scale = graphics.DpiX / 96.0f;
+                    }
+                }
+                catch (Exception)
+                {
+                    // 控件尚无绘图表面时回退 100%。
+                }
+            }
+            if (float.IsNaN(scale) || float.IsInfinity(scale) || scale < 1.0f)
+            {
+                return 1.0f;
+            }
+            return scale;
+        }
+
+        /// <summary>
+        /// 读取指定屏幕的真实有效 DPI；优先 GetDpiForMonitor，失败回退主屏 DC。
+        /// </summary>
+        /// <param name="screen">目标屏幕；允许为 null。</param>
+        /// <returns>不小于 1.0 的 DPI 缩放比例。</returns>
+        public static float GetDpiScaleForScreen(Screen screen)
+        {
+            if (screen != null)
+            {
+                try
+                {
+                    Rectangle bounds = screen.Bounds;
+                    NativePoint point = new NativePoint();
+                    point.X = bounds.X + bounds.Width / 2;
+                    point.Y = bounds.Y + bounds.Height / 2;
+                    IntPtr monitor = MonitorFromPoint(point, 2);
+                    if (monitor != IntPtr.Zero)
+                    {
+                        uint dpiX;
+                        uint dpiY;
+                        int result = GetDpiForMonitor(monitor, 0, out dpiX, out dpiY);
+                        if (result == 0 && dpiX > 0)
+                        {
+                            float dpiScale = dpiX / 96.0f;
+                            if (!float.IsNaN(dpiScale) && !float.IsInfinity(dpiScale)
+                                && dpiScale >= 1.0f)
+                            {
+                                return dpiScale;
+                            }
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Windows 8.1 以下没有 shcore.GetDpiForMonitor，安全回退。
+                }
+            }
             try
             {
-                using (Graphics graphics = control.CreateGraphics())
+                IntPtr device = GetDC(IntPtr.Zero);
+                if (device != IntPtr.Zero)
                 {
-                    float scale = graphics.DpiX / 96.0f;
-                    if (float.IsNaN(scale) || float.IsInfinity(scale) || scale < 1.0f)
+                    try
                     {
-                        return 1.0f;
+                        int logPixels = GetDeviceCaps(device, 88);
+                        if (logPixels > 0)
+                        {
+                            float dpiScale = logPixels / 96.0f;
+                            if (!float.IsNaN(dpiScale) && !float.IsInfinity(dpiScale)
+                                && dpiScale >= 1.0f)
+                            {
+                                return dpiScale;
+                            }
+                        }
                     }
-                    return scale;
+                    finally
+                    {
+                        ReleaseDC(IntPtr.Zero, device);
+                    }
                 }
             }
             catch (Exception)
             {
-                return 1.0f;
+                // GDI 不可用时回退 100%。
             }
+            return 1.0f;
         }
+
+        /// <summary>Win32 点结构，仅用于 MonitorFromPoint。</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            /// <summary>横坐标。</summary>
+            public int X;
+
+            /// <summary>纵坐标。</summary>
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr handle, IntPtr device);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr device, int index);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(
+            IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
         /// <summary>按当前 DPI 换算设计像素。</summary>
         public static int Scale(int px, float scale)
@@ -2144,6 +2262,8 @@ namespace GohFrameTune.Setup
     {
         private bool _hover;
 
+        private float _scale = 1.0f;
+
         /// <summary>创建自绘复选框。</summary>
         public SetupCheckBox()
         {
@@ -2163,6 +2283,35 @@ namespace GohFrameTune.Setup
             TabStop = true;
         }
 
+        /// <summary>句柄创建后读取真实 DPI 并同步复选框高度。</summary>
+        /// <param name="e">事件参数。</param>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ApplyDpiScale(SetupTheme.GetDpiScale(this));
+        }
+
+        /// <summary>父级 DPI 变化后重新读取缩放。</summary>
+        /// <param name="e">事件参数。</param>
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            ApplyDpiScale(SetupTheme.GetDpiScale(this));
+        }
+
+        /// <summary>应用 DPI 缩放并同步复选框默认高度。</summary>
+        /// <param name="scale">DPI 缩放比例。</param>
+        public void ApplyDpiScale(float scale)
+        {
+            _scale = scale;
+            if (float.IsNaN(_scale) || float.IsInfinity(_scale) || _scale < 1.0f)
+            {
+                _scale = 1.0f;
+            }
+            Height = SetupTheme.Scale(32, _scale);
+            Invalidate();
+        }
+
         /// <summary>自绘方框、勾选与标签。</summary>
         protected override void OnPaint(PaintEventArgs pevent)
         {
@@ -2171,17 +2320,22 @@ namespace GohFrameTune.Setup
             SetupTheme.Smooth(graphics);
             if (_hover && Enabled)
             {
-                Rectangle hover = new Rectangle(0, 1, Width - 1, Height - 2);
-                using (GraphicsPath path = SetupTheme.RoundedPath(hover, 6))
+                Rectangle hover = new Rectangle(
+                    SetupTheme.Scale(0, _scale), SetupTheme.Scale(1, _scale),
+                    Math.Max(1, Width - SetupTheme.Scale(1, _scale)),
+                    Math.Max(1, Height - SetupTheme.Scale(2, _scale)));
+                using (GraphicsPath path = SetupTheme.RoundedPath(
+                    hover, SetupTheme.Scale(6, _scale)))
                 using (SolidBrush fill = new SolidBrush(
                     Color.FromArgb(26, SetupTheme.Primary)))
                 {
                     graphics.FillPath(fill, path);
                 }
             }
-            int boxSize = 18;
+            int boxSize = Math.Max(1, SetupTheme.Scale(18, _scale));
+            int boxX = SetupTheme.Scale(2, _scale);
             int boxY = (Height - boxSize) / 2;
-            Rectangle box = new Rectangle(2, boxY, boxSize, boxSize);
+            Rectangle box = new Rectangle(boxX, boxY, boxSize, boxSize);
             Color boxFill = Checked ? SetupTheme.Primary : SetupTheme.InputBack;
             Color boxBorder = Checked
                 ? SetupTheme.Primary : (_hover ? SetupTheme.PrimaryHover : SetupTheme.Border);
@@ -2190,7 +2344,8 @@ namespace GohFrameTune.Setup
                 boxFill = SetupTheme.CardElevated;
                 boxBorder = SetupTheme.Border;
             }
-            using (GraphicsPath path = SetupTheme.RoundedPath(box, 4))
+            using (GraphicsPath path = SetupTheme.RoundedPath(
+                box, SetupTheme.Scale(4, _scale)))
             using (SolidBrush fill = new SolidBrush(boxFill))
             using (Pen border = new Pen(boxBorder, 1.0f))
             {
@@ -2201,19 +2356,28 @@ namespace GohFrameTune.Setup
             {
                 Color markColor = Enabled
                     ? SetupTheme.OnPrimary : SetupTheme.TextDisabled;
-                using (Pen mark = new Pen(markColor, 2.0f))
+                using (Pen mark = new Pen(
+                    markColor, Math.Max(1.0f, SetupTheme.Scale(2, _scale))))
                 {
                     mark.StartCap = LineCap.Round;
                     mark.EndCap = LineCap.Round;
-                    graphics.DrawLine(mark, box.X + 4, box.Y + 9,
-                        box.X + 8, box.Y + 13);
-                    graphics.DrawLine(mark, box.X + 8, box.Y + 13,
-                        box.X + 14, box.Y + 5);
+                    graphics.DrawLine(
+                        mark, box.X + SetupTheme.Scale(4, _scale),
+                        box.Y + SetupTheme.Scale(9, _scale),
+                        box.X + SetupTheme.Scale(8, _scale),
+                        box.Y + SetupTheme.Scale(13, _scale));
+                    graphics.DrawLine(
+                        mark, box.X + SetupTheme.Scale(8, _scale),
+                        box.Y + SetupTheme.Scale(13, _scale),
+                        box.X + SetupTheme.Scale(14, _scale),
+                        box.Y + SetupTheme.Scale(5, _scale));
                 }
             }
             Color textColor = Enabled ? ForeColor : SetupTheme.TextDisabled;
+            int textLeft = SetupTheme.Scale(28, _scale);
             Rectangle textBounds = new Rectangle(
-                28, 0, Math.Max(0, Width - 30), Height);
+                textLeft, 0, Math.Max(0, Width - textLeft - SetupTheme.Scale(2, _scale)),
+                Height);
             TextRenderer.DrawText(
                 graphics, Text, Font, textBounds, textColor,
                 TextFormatFlags.Left
@@ -2379,7 +2543,9 @@ namespace GohFrameTune.Setup
     {
         private readonly SetupCommand _command;
         private readonly bool _uninstallMode;
-        private readonly float _dpiScale;
+        private float _dpiScale;
+        private Screen _targetScreen;
+        private bool _dpiRebuilding;
         private bool _english;
         private bool _busy;
         private bool _completed;
@@ -2447,7 +2613,7 @@ namespace GohFrameTune.Setup
             _selfUninstaller = _uninstallMode
                 && SetupEngine.IsSelfUninstaller(_initialDir);
 
-            _dpiScale = SetupTheme.GetDpiScale(this);
+            _dpiScale = 1.0f;
             UiSetupWindow();
             BuildUi();
             ApplyLanguage();
@@ -2468,18 +2634,22 @@ namespace GohFrameTune.Setup
             return _english ? en : zh;
         }
 
-        /// <summary>应用窗体级视觉、DPI 与尺寸。</summary>
+        /// <summary>应用窗体级视觉、真实屏幕 DPI 与自适应尺寸。</summary>
         private void UiSetupWindow()
         {
             SuspendLayout();
-            AutoScaleMode = AutoScaleMode.Dpi;
+            _targetScreen = ResolveTargetScreen();
+            _dpiScale = _targetScreen == null
+                ? 1.0f : SetupTheme.GetDpiScaleForScreen(_targetScreen);
+            // 全项目使用手动 S(px) 精确缩放，关闭 .NET 自动 DPI 缩放。
+            AutoScaleMode = AutoScaleMode.None;
             BackColor = SetupTheme.Canvas;
             ForeColor = SetupTheme.Text;
             Font = SetupTheme.Body;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = true;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             KeyPreview = true;
             DoubleBuffered = true;
             ShowIcon = true;
@@ -2493,21 +2663,117 @@ namespace GohFrameTune.Setup
             }
             int desiredWidth = S(940);
             int desiredHeight = S(790);
+            int minWidth = S(720);
+            int minHeight = S(640);
+            Rectangle area = _targetScreen == null
+                ? Rectangle.Empty : _targetScreen.WorkingArea;
+            if (area.Width > 0 && area.Height > 0)
+            {
+                int maxWidth = Math.Max(1, (int)(area.Width * 0.92));
+                int maxHeight = Math.Max(1, (int)(area.Height * 0.92));
+                desiredWidth = Math.Min(desiredWidth, maxWidth);
+                desiredHeight = Math.Min(desiredHeight, maxHeight);
+                minWidth = Math.Min(minWidth, maxWidth);
+                minHeight = Math.Min(minHeight, maxHeight);
+            }
+            ClientSize = new Size(
+                Math.Max(1, desiredWidth), Math.Max(1, desiredHeight));
+            MinimumSize = new Size(
+                Math.Max(1, Math.Min(minWidth, desiredWidth)),
+                Math.Max(1, Math.Min(minHeight, desiredHeight)));
+            if (area.Width > 0 && area.Height > 0)
+            {
+                int left = area.X + (area.Width - Width) / 2;
+                int top = area.Y + (area.Height - Height) / 2;
+                left = Math.Max(area.Left, Math.Min(left, area.Right - Width));
+                top = Math.Max(area.Top, Math.Min(top, area.Bottom - Height));
+                Location = new Point(left, top);
+            }
+            ResumeLayout(false);
+        }
+
+        /// <summary>解析安装器应打开的目标屏幕；失败时安全回退主屏。</summary>
+        /// <returns>目标屏幕；极端环境返回 null。</returns>
+        private static Screen ResolveTargetScreen()
+        {
             try
             {
-                Rectangle area = Screen.PrimaryScreen.WorkingArea;
-                desiredWidth = Math.Min(
-                    desiredWidth, Math.Max(S(720), area.Width - S(32)));
-                desiredHeight = Math.Min(
-                    desiredHeight, Math.Max(S(640), area.Height - S(48)));
+                return Screen.FromPoint(Cursor.Position);
             }
             catch (Exception)
             {
-                // 无屏幕信息时使用设计尺寸。
+                // 无交互桌面时回退主屏。
             }
-            ClientSize = new Size(desiredWidth, desiredHeight);
-            MinimumSize = new Size(S(720), S(640));
-            ResumeLayout(false);
+            try
+            {
+                return Screen.PrimaryScreen;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 处理跨屏 DPI 变化：更新缩放、重算最小尺寸并钳制窗口边界。
+        /// </summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x02E0 && !_dpiRebuilding)
+            {
+                // 先让 WinForms 完成 DPI 消息链处理，再以显式缩放重算并钳制边界，
+                // 避免默认处理用系统建议矩形覆盖工作区安全边界。
+                base.WndProc(ref m);
+                float nextScale = ((int)(m.WParam.ToInt64() & 0xFFFFL)) / 96.0f;
+                if (float.IsNaN(nextScale) || float.IsInfinity(nextScale)
+                    || nextScale < 1.0f)
+                {
+                    nextScale = 1.0f;
+                }
+                if (Math.Abs(nextScale - _dpiScale) >= 0.01f)
+                {
+                    _dpiRebuilding = true;
+                    try
+                    {
+                        _targetScreen = ResolveTargetScreen();
+                        Rectangle area = _targetScreen == null
+                            ? Rectangle.Empty : _targetScreen.WorkingArea;
+                        _dpiScale = nextScale;
+                        if (area.Width > 0 && area.Height > 0)
+                        {
+                            int maxWidth = Math.Max(
+                                1, (int)(area.Width * 0.92));
+                            int maxHeight = Math.Max(
+                                1, (int)(area.Height * 0.92));
+                            int minWidth = Math.Min(
+                                SetupTheme.Scale(720, _dpiScale), maxWidth);
+                            int minHeight = Math.Min(
+                                SetupTheme.Scale(640, _dpiScale), maxHeight);
+                            MinimumSize = new Size(minWidth, minHeight);
+                            int width = Math.Min(
+                                Math.Max(Width, minWidth), area.Width);
+                            int height = Math.Min(
+                                Math.Max(Height, minHeight), area.Height);
+                            int left = Math.Max(
+                                area.Left, Math.Min(
+                                    Left, area.Right - width));
+                            int top = Math.Max(
+                                area.Top, Math.Min(
+                                    Top, area.Bottom - height));
+                            Bounds = new Rectangle(left, top, width, height);
+                        }
+                        LayoutChrome();
+                    }
+                    finally
+                    {
+                        _dpiRebuilding = false;
+                    }
+                    return;
+                }
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>构建顶栏、内容区与底栏。</summary>
@@ -2550,7 +2816,7 @@ namespace GohFrameTune.Setup
             _brandLogo = new BrandLogo();
             _brandLogo.SetBounds(S(32), S(32), S(80), S(80));
             _brandTitle = SetupTheme.CreateLabel(
-                "GOH FrameTune v2.2.2", SetupTheme.BrandTitle, SetupTheme.Text);
+                "GOH FrameTune v2.2.3", SetupTheme.BrandTitle, SetupTheme.Text);
             _brandTitle.AutoEllipsis = true;
             _brandSubtitle = SetupTheme.CreateLabel(
                 string.Empty, SetupTheme.BrandSubtitle, SetupTheme.TextMuted);
@@ -2844,14 +3110,14 @@ namespace GohFrameTune.Setup
             if (_uninstallMode)
             {
                 _brandTitle.Text = _english
-                    ? "GOH FrameTune v2.2.2 · Uninstall"
-                    : "GOH FrameTune v2.2.2 · 卸载向导";
+                    ? "GOH FrameTune v2.2.3 · Uninstall"
+                    : "GOH FrameTune v2.2.3 · 卸载向导";
             }
             else
             {
                 _brandTitle.Text = _english
-                    ? "GOH FrameTune v2.2.2 · Setup"
-                    : "GOH FrameTune v2.2.2 · 安装向导";
+                    ? "GOH FrameTune v2.2.3 · Setup"
+                    : "GOH FrameTune v2.2.3 · 安装向导";
             }
             if (_uninstallMode)
             {

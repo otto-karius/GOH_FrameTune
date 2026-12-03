@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Windows.Forms;
 using GohFrameTune.App;
 using GohFrameTune.Core;
 
@@ -40,6 +41,8 @@ namespace GohFrameTune.Tests
                 RunPrecisionTrackBarAndM7DiagnosticReadOnly(ctx, root);
                 RunSettingsAboutAndSponsorDialog(ctx, root);
                 RunSettingsUpdateCheckOfflineStates(ctx, root);
+                RunHighDpiControls(ctx);
+                RunAdaptiveWindowMetrics(ctx);
             }
             finally
             {
@@ -987,6 +990,222 @@ namespace GohFrameTune.Tests
                 + "github-production-release-asset/" + tag + "/" + setupName
                 + ".sha256\",\"size\":76}"
                 + "]}";
+        }
+
+        /// <summary>
+        /// 六档 DPI 下验证 SurfaceCard 标题/副标题零重叠、NavItem 徽章不裁切，
+        /// 以及 ToggleSwitch、StatusBadge、PrecisionSliderRow 的尺寸缩放。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunHighDpiControls(TestContext ctx)
+        {
+            ctx.Run("Ui.HighDpiSurfaceCardAndNavNoOverlap", delegate
+            {
+                float[] scales = new float[]
+                {
+                    1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f
+                };
+                int previousBadgeHeight = 0;
+                int previousToggleHeight = 0;
+                for (int index = 0; index < scales.Length; index++)
+                {
+                    float scale = scales[index];
+                    string suffix = "（DPI " + scale.ToString(
+                        CultureInfo.InvariantCulture) + "×）";
+                    using (SurfaceCard plain = new SurfaceCard())
+                    {
+                        plain.Title = "测试标题Ag";
+                        plain.Hint = "测试说明Ag";
+                        plain.Width = UiTheme.Scale(420, scale);
+                        plain.Height = UiTheme.Scale(320, scale);
+                        plain.ApplyDpiScale(scale);
+                        Rectangle title = plain.ComputeTitleBounds();
+                        Rectangle hint = plain.ComputeHintBounds();
+                        ctx.Check(title.Bottom <= hint.Top,
+                            "普通卡片标题底部必须不高于副标题顶部" + suffix);
+                        ctx.Check(hint.Bottom < plain.Padding.Top,
+                            "普通卡片副标题底部必须严格位于内容区上方" + suffix);
+                    }
+                    using (SurfaceCard below = new SurfaceCard())
+                    {
+                        below.Title = "运行日志Ag";
+                        below.Hint = "位于标题与动作按钮下方的独立说明行Ag";
+                        below.HintBelowHeader = true;
+                        below.Width = UiTheme.Scale(420, scale);
+                        below.Height = UiTheme.Scale(320, scale);
+                        below.ApplyDpiScale(scale);
+                        Rectangle title = below.ComputeTitleBounds();
+                        Rectangle hint = below.ComputeHintBounds();
+                        ctx.Check(title.Bottom <= hint.Top,
+                            "下方说明卡片标题底部必须不高于副标题顶部" + suffix);
+                        ctx.Check(hint.Bottom < below.Padding.Top,
+                            "下方说明卡片副标题底部必须严格位于内容区上方" + suffix);
+                    }
+                    using (NavItemButton nav = new NavItemButton())
+                    {
+                        nav.Width = UiTheme.Scale(232, scale);
+                        nav.Height = UiTheme.Scale(38, scale);
+                        nav.ShowStatusDot = true;
+                        nav.BadgeText = "只读";
+                        nav.ApplyDpiScale(scale);
+                        Rectangle badge = nav.ComputeBadgeBounds();
+                        int measuredHeight = TextRenderer.MeasureText(
+                            "只读", UiTheme.CaptionStrong,
+                            new Size(int.MaxValue, int.MaxValue),
+                            TextFormatFlags.NoPadding
+                            | TextFormatFlags.NoPrefix).Height;
+                        ctx.Check(badge.Height >= measuredHeight,
+                            "只读徽章高度必须完整容纳实测字体高度" + suffix);
+                        ctx.Check(badge.Height > previousBadgeHeight,
+                            "只读徽章高度必须随 DPI 严格单调递增" + suffix);
+                        previousBadgeHeight = badge.Height;
+                    }
+                    using (ToggleSwitch toggle = new ToggleSwitch())
+                    {
+                        toggle.ApplyDpiScale(scale);
+                        ctx.AreEqual(
+                            UiTheme.Scale(42, scale), toggle.Width,
+                            "开关宽度必须按 DPI 缩放" + suffix);
+                        ctx.AreEqual(
+                            UiTheme.Scale(22, scale), toggle.Height,
+                            "开关高度必须按 DPI 缩放" + suffix);
+                        ctx.Check(toggle.Height > previousToggleHeight,
+                            "开关高度必须随 DPI 严格单调递增" + suffix);
+                        previousToggleHeight = toggle.Height;
+                    }
+                    using (StatusBadge badge = new StatusBadge())
+                    {
+                        badge.Text = "已验证";
+                        badge.ApplyDpiScale(scale);
+                        ctx.Check(badge.Height >= UiTheme.Scale(26, scale),
+                            "状态徽章默认高度不得低于 26 逻辑像素" + suffix);
+                        int measuredWidth = TextRenderer.MeasureText(
+                            "已验证", UiTheme.CaptionStrong,
+                            new Size(int.MaxValue, int.MaxValue),
+                            TextFormatFlags.NoPadding
+                            | TextFormatFlags.NoPrefix).Width;
+                        ctx.Check(badge.PreferredWidth()
+                            >= measuredWidth + UiTheme.Scale(24, scale),
+                            "状态徽章建议宽度必须包含缩放后的左右内边距" + suffix);
+                    }
+                    using (PrecisionSliderRow row = new PrecisionSliderRow())
+                    {
+                        row.ApplyDpiScale(scale);
+                        ctx.AreEqual(
+                            UiTheme.Scale(54, scale), row.Height,
+                            "精密滑块行高度必须按 DPI 缩放" + suffix);
+                        ctx.AreEqual(
+                            UiTheme.Scale(2, scale), row.Margin.Top,
+                            "精密滑块行上边距必须按 DPI 缩放" + suffix);
+                    }
+                }
+            });
+        }
+
+        /// <summary>
+        /// 纯数学验证方案 A 在 4K 100%/150%/200%/300% 与 1080P 150% 下
+        /// 初始尺寸与最小尺寸始终完整落在工作区内。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunAdaptiveWindowMetrics(TestContext ctx)
+        {
+            ctx.Run("Ui.AdaptiveWindowMetrics4KAndHighDpi", delegate
+            {
+                Rectangle area4K100 = new Rectangle(0, 0, 3840, 2120);
+                AdaptiveWindowMetrics metrics100 =
+                    UiTheme.ComputeAdaptiveWindowMetrics(
+                        area4K100, 1.0f,
+                        1600, 900, 1120, 720, true, 1880, 1040);
+                ctx.AreEqual(1880, metrics100.InitialSize.Width,
+                    "4K 100% 主窗体宽度必须舒展到 1880 上限");
+                ctx.AreEqual(1040, metrics100.InitialSize.Height,
+                    "4K 100% 主窗体高度必须舒展到 1040 上限");
+                ctx.Check(metrics100.CenteredLocation.X
+                    + metrics100.InitialSize.Width <= area4K100.Right,
+                    "4K 100% 居中位置不得越出工作区右边界");
+                ctx.Check(metrics100.CenteredLocation.Y
+                    + metrics100.InitialSize.Height <= area4K100.Bottom,
+                    "4K 100% 居中位置不得越出工作区下边界");
+
+                Rectangle area4K150 = new Rectangle(0, 0, 3840, 2100);
+                AdaptiveWindowMetrics metrics150 =
+                    UiTheme.ComputeAdaptiveWindowMetrics(
+                        area4K150, 1.5f,
+                        1600, 900, 1120, 720, true, 1880, 1040);
+                ctx.AreEqual(2820, metrics150.InitialSize.Width,
+                    "4K 150% 主窗体宽度必须舒适占满约 82% 且不超过 2820");
+                ctx.AreEqual(1560, metrics150.InitialSize.Height,
+                    "4K 150% 主窗体高度必须舒适占满约 84% 且不超过 1560");
+
+                Rectangle area4K200 = new Rectangle(0, 0, 3840, 2080);
+                AssertWindowFits(
+                    ctx, area4K200, 2.0f, "4K 200%");
+                Rectangle area4K300 = new Rectangle(0, 0, 3840, 2040);
+                AssertWindowFits(
+                    ctx, area4K300, 3.0f, "4K 300%");
+                Rectangle area1080p150 = new Rectangle(0, 0, 1920, 1020);
+                AssertWindowFits(
+                    ctx, area1080p150, 1.5f, "1080P 150%");
+            });
+        }
+
+        /// <summary>
+        /// 断言指定模拟工作区下主窗体与弹窗的初始/最小尺寸都不溢出屏幕。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="area">模拟工作区。</param>
+        /// <param name="scale">DPI 缩放。</param>
+        /// <param name="name">场景名称。</param>
+        private static void AssertWindowFits(
+            TestContext ctx, Rectangle area, float scale, string name)
+        {
+            AdaptiveWindowMetrics main = UiTheme.ComputeAdaptiveWindowMetrics(
+                area, scale,
+                1600, 900, 1120, 720, true, 1880, 1040);
+            AdaptiveWindowMetrics dialog = UiTheme.ComputeAdaptiveWindowMetrics(
+                area, scale,
+                880, 730, 760, 620, false, 880, 730);
+            AssertMetricsFit(ctx, area, main, name + " 主窗体");
+            AssertMetricsFit(ctx, area, dialog, name + " 弹窗");
+            ctx.Check(dialog.InitialSize.Width <= main.InitialSize.Width,
+                name + " 弹窗初始宽度不得大于主窗体");
+            ctx.Check(dialog.InitialSize.Height <= main.InitialSize.Height,
+                name + " 弹窗初始高度不得大于主窗体");
+        }
+
+        /// <summary>断言单组度量完整落在工作区内且居中位置合法。</summary>
+        /// <param name="ctx">测试上下文。</param>
+        /// <param name="area">模拟工作区。</param>
+        /// <param name="metrics">待验证度量。</param>
+        /// <param name="name">场景名称。</param>
+        private static void AssertMetricsFit(
+            TestContext ctx, Rectangle area,
+            AdaptiveWindowMetrics metrics, string name)
+        {
+            ctx.Check(metrics.InitialSize.Width > 0
+                && metrics.InitialSize.Height > 0,
+                name + " 初始尺寸必须为正");
+            ctx.Check(metrics.MinimumSize.Width > 0
+                && metrics.MinimumSize.Height > 0,
+                name + " 最小尺寸必须为正");
+            ctx.Check(metrics.InitialSize.Width <= area.Width
+                && metrics.InitialSize.Height <= area.Height,
+                name + " 初始尺寸必须严格落在工作区内");
+            ctx.Check(metrics.MinimumSize.Width <= area.Width
+                && metrics.MinimumSize.Height <= area.Height,
+                name + " 最小尺寸必须严格落在工作区内");
+            ctx.Check(metrics.MinimumSize.Width <= metrics.InitialSize.Width
+                && metrics.MinimumSize.Height <= metrics.InitialSize.Height,
+                name + " 最小尺寸不得大于初始尺寸");
+            ctx.Check(metrics.CenteredLocation.X >= area.Left
+                && metrics.CenteredLocation.Y >= area.Top,
+                name + " 居中位置不得越过工作区左上边界");
+            ctx.Check(metrics.CenteredLocation.X + metrics.InitialSize.Width
+                <= area.Right,
+                name + " 居中位置不得越过工作区右边界");
+            ctx.Check(metrics.CenteredLocation.Y + metrics.InitialSize.Height
+                <= area.Bottom,
+                name + " 居中位置不得越过工作区下边界");
         }
 
         /// <summary>创建使用独立临时配置文件的隐藏主窗体。</summary>

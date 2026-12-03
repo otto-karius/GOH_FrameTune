@@ -72,6 +72,10 @@ namespace GohFrameTune.App
 
         private float _dpiScale = 1.0f;
 
+        private const int WmDpiChanged = 0x02E0;
+
+        private bool _dpiRebuilding;
+
         private TableLayoutPanel _m5Grid;
 
         private TableLayoutPanel _m5ToggleGrid;
@@ -220,25 +224,19 @@ namespace GohFrameTune.App
             _statusMessage = Localization.Get(_language, "status.ready")
                 + " · " + Localization.Get(_language, "ui.statusbar.pak_readonly");
             UiTheme.ApplyForm(this);
-            _dpiScale = UiTheme.GetDpiScale(this);
+            Screen targetScreen = UiTheme.GetTargetScreen(null);
+            _dpiScale = targetScreen == null
+                ? 1.0f : UiTheme.GetDpiScaleForScreen(targetScreen);
             Text = Localization.Get(_language, "app.title");
-            int preferredWidth = S(1600);
-            int preferredHeight = S(900);
-            try
-            {
-                Rectangle area = Screen.PrimaryScreen.WorkingArea;
-                preferredWidth = Math.Min(
-                    preferredWidth, Math.Max(S(1120), area.Width - S(40)));
-                preferredHeight = Math.Min(
-                    preferredHeight, Math.Max(S(720), area.Height - S(60)));
-            }
-            catch (Exception)
-            {
-                // 无可用屏幕信息时保留设计尺寸。
-            }
-            Size = new Size(preferredWidth, preferredHeight);
-            MinimumSize = new Size(S(1120), S(720));
-            StartPosition = FormStartPosition.CenterScreen;
+            Rectangle workingArea = targetScreen == null
+                ? Rectangle.Empty : targetScreen.WorkingArea;
+            AdaptiveWindowMetrics metrics = UiTheme.ComputeAdaptiveWindowMetrics(
+                workingArea, _dpiScale,
+                1600, 900, 1120, 720, true, 1880, 1040);
+            MinimumSize = metrics.MinimumSize;
+            Size = metrics.InitialSize;
+            StartPosition = FormStartPosition.Manual;
+            Location = metrics.CenteredLocation;
             DoubleBuffered = true;
             KeyPreview = true;
             _toolTip.AutoPopDelay = 8000;
@@ -883,6 +881,54 @@ namespace GohFrameTune.App
             }
         }
 
+        /// <summary>
+        /// 处理跨屏 DPI 变化：按系统建议矩形与新屏幕工作区重新钳制边界，
+        /// 再以新缩放比例无损重建全部控件与布局。
+        /// </summary>
+        /// <param name="m">Windows 消息。</param>
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WmDpiChanged && !_dpiRebuilding)
+            {
+                // 先让 WinForms 完成 DPI 消息链处理，再以显式缩放重建并钳制边界，
+                // 避免默认处理用系统建议矩形覆盖工作区安全边界。
+                base.WndProc(ref m);
+                float nextScale = UiTheme.ReadDpiScaleFromWParam(m.WParam);
+                if (Math.Abs(nextScale - _dpiScale) >= 0.01f)
+                {
+                    _dpiRebuilding = true;
+                    try
+                    {
+                        Screen screen = UiTheme.GetTargetScreen(this);
+                        Rectangle workingArea = screen == null
+                            ? Rectangle.Empty : screen.WorkingArea;
+                        AdaptiveWindowMetrics metrics =
+                            UiTheme.ComputeAdaptiveWindowMetrics(
+                                workingArea, nextScale,
+                                1600, 900, 1120, 720, true, 1880, 1040);
+                        MinimumSize = metrics.MinimumSize;
+                        Rectangle suggested =
+                            UiTheme.ReadSuggestedBoundsFromLParam(m.LParam);
+                        if (suggested.Width <= 0 || suggested.Height <= 0)
+                        {
+                            suggested = Bounds;
+                        }
+                        _dpiScale = nextScale;
+                        Bounds = UiTheme.ClampWindowBounds(
+                            suggested, workingArea, metrics.MinimumSize);
+                        BuildUi();
+                    }
+                    finally
+                    {
+                        _dpiRebuilding = false;
+                    }
+                    return;
+                }
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
         /// <summary>处理全局快捷键，保证焦点在任意输入框时仍然生效。</summary>
         /// <param name="msg">Windows 消息。</param>
         /// <param name="keyData">按键组合。</param>
@@ -1134,6 +1180,9 @@ namespace GohFrameTune.App
             sidebar.BackColor = UiTheme.Sidebar;
             sidebar.Padding = SP(10, 10, 10, 10);
             sidebar.Margin = new Padding(0);
+            // 极矮工作区仍可纵向滚动，确保底部「赞赏支持」按钮永不被裁切。
+            sidebar.AutoScroll = true;
+            sidebar.AutoScrollMinSize = new Size(0, S(640));
             sidebar.Paint += delegate(object sender, PaintEventArgs e)
             {
                 using (Pen pen = new Pen(UiTheme.Border, 1.0f))
@@ -1632,8 +1681,8 @@ namespace GohFrameTune.App
             layout.Padding = new Padding(0);
             layout.Margin = new Padding(0);
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(206)));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(174)));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(222)));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(188)));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(140)));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, S(36)));
@@ -2097,7 +2146,13 @@ namespace GohFrameTune.App
             card.Title = T(titleKey);
             card.Hint = T(hintKey);
             card.Width = ModuleContentWidth();
-            card.Height = S(height);
+            card.ApplyDpiScale(_dpiScale);
+            // 标题栏按真实字体实测可能高于 96 DPI 基线，且 ApplyHeaderPadding 还会
+            // 追加 S(4) 内容安全缝隙；两者之和必须精准补回卡片高度，
+            // 确保 M1-M7 全部模块卡片的内容区高度不受标题栏放大影响。
+            int extraHeader = Math.Max(
+                0, card.Padding.Top - S(SurfaceCard.HeaderHeight));
+            card.Height = S(height) + extraHeader;
             card.Margin = SP(0, 0, 0, 12);
             card.ShowEnableSwitch = showEnable;
             card.EnableChecked = enabled;
@@ -2380,9 +2435,9 @@ namespace GohFrameTune.App
                     _m1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
                     _m1Grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
                     _m1Grid.RowStyles.Add(new RowStyle(
-                        SizeType.Absolute, _m1Cards[0].Height + 10));
+                        SizeType.Absolute, _m1Cards[0].Height + S(10)));
                     _m1Grid.RowStyles.Add(new RowStyle(
-                        SizeType.Absolute, _m1Cards[2].Height + 10));
+                        SizeType.Absolute, _m1Cards[2].Height + S(10)));
                 }
                 else
                 {
@@ -2390,7 +2445,7 @@ namespace GohFrameTune.App
                     for (int index = 0; index < _m1Cards.Count; index++)
                     {
                         _m1Grid.RowStyles.Add(new RowStyle(
-                            SizeType.Absolute, _m1Cards[index].Height + 10));
+                            SizeType.Absolute, _m1Cards[index].Height + S(10)));
                     }
                 }
                 for (int index = 0; index < _m1Cards.Count; index++)

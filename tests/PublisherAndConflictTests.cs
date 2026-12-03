@@ -424,7 +424,7 @@ namespace GohFrameTune.Tests
                     ModManifest manifest = ManifestService.ReadManifest(root);
                     ctx.AreEqual("GOH FrameTune", manifest.Generator, "generator 错误");
                     ctx.AreEqual("otto karius", manifest.Author, "author 错误");
-                    ctx.AreEqual("2.2.2", manifest.Version, "version 错误");
+                    ctx.AreEqual("2.2.3", manifest.Version, "version 错误");
                     ctx.AreEqual(1, manifest.SchemaVersion, "schema_version 错误");
                     ctx.Check(manifest.ConfigHash.Length == 64, "config_hash 长度错误");
                     ctx.Check(manifest.PakSha256.Length == 64, "pak_sha256 长度错误");
@@ -457,7 +457,7 @@ namespace GohFrameTune.Tests
                 }
             });
 
-            ctx.Run("ManifestService：2.2.2 写入并兼容 2.0.0/2.1.0/2.2.0/2.2.1 旧清单验证/覆盖/清理", delegate
+            ctx.Run("ManifestService：2.2.3 写入并兼容 2.0.0/2.1.0/2.2.0/2.2.1/2.2.2 旧清单验证/覆盖/清理", delegate
             {
                 string parent = NewTemp("manifest_legacy");
                 try
@@ -465,21 +465,21 @@ namespace GohFrameTune.Tests
                     const string modName = "Legacy_Manifest";
                     string[] legacyVersions = new string[]
                     {
-                        "2.0.0", "2.1.0", "2.2.0", "2.2.1"
+                        "2.0.0", "2.1.0", "2.2.0", "2.2.1", "2.2.2"
                     };
                     string root = Path.Combine(parent, modName);
                     MakeManagedFixture(root, "Legacy Manifest");
                     string manifestPath = Path.Combine(
                         root, ManifestService.ManifestFileName);
                     ModManifest current = ManifestService.ReadManifest(root);
-                    ctx.AreEqual("2.2.2", current.Version,
-                        "新清单必须写入 2.2.2");
+                    ctx.AreEqual("2.2.3", current.Version,
+                        "新清单必须写入 2.2.3");
 
                     string latestText = File.ReadAllText(manifestPath);
                     for (int index = 0; index < legacyVersions.Length; index++)
                     {
                         string versionText = latestText.Replace(
-                            "\"version\": \"2.2.2\"",
+                            "\"version\": \"2.2.3\"",
                             "\"version\": \"" + legacyVersions[index] + "\"");
                         ctx.Check(!string.Equals(
                             latestText, versionText, StringComparison.Ordinal),
@@ -526,24 +526,24 @@ namespace GohFrameTune.Tests
                                 ctx.Check(published.ReplacedExisting,
                                     legacyVersions[index]
                                     + " 旧清单目录必须能被安全覆盖");
-                                ctx.AreEqual("2.2.2",
+                                ctx.AreEqual("2.2.3",
                                     ManifestService.VerifyManifest(root).Version,
-                                    "覆盖后清单版本必须回到 2.2.2");
+                                    "覆盖后清单版本必须回到 2.2.3");
                             }
                         }
                         else
                         {
                             // 无真实 PAK 时仍验证当前版本可回写覆盖旧清单。
                             ResignManifest(root);
-                            ctx.AreEqual("2.2.2",
+                            ctx.AreEqual("2.2.3",
                                 ManifestService.ReadManifest(root).Version,
-                                "回写后清单版本必须为 2.2.2");
+                                "回写后清单版本必须为 2.2.3");
                         }
                     }
 
                     latestText = File.ReadAllText(manifestPath);
                     string legacyText = latestText.Replace(
-                        "\"version\": \"2.2.2\"", "\"version\": \"2.0.0\"");
+                        "\"version\": \"2.2.3\"", "\"version\": \"2.0.0\"");
                     ctx.Check(!string.Equals(
                         latestText, legacyText, StringComparison.Ordinal),
                         "覆盖后仍必须能构造旧清单");
@@ -552,8 +552,8 @@ namespace GohFrameTune.Tests
 
                     string[] badVersions = new string[]
                     {
-                        string.Empty, "2.2", "2.2.2.0", "v2.2.2",
-                        "2.2.2-beta", " 2.2.2 "
+                        string.Empty, "2.2", "2.2.3.0", "v2.2.3",
+                        "2.2.3-beta", " 2.2.3 "
                     };
                     for (int index = 0; index < badVersions.Length; index++)
                     {
@@ -582,7 +582,7 @@ namespace GohFrameTune.Tests
                             caseRoot, ManifestService.ManifestFileName);
                         string caseLatest = File.ReadAllText(caseManifest);
                         string caseLegacy = caseLatest.Replace(
-                            "\"version\": \"2.2.2\"",
+                            "\"version\": \"2.2.3\"",
                             "\"version\": \"" + legacyVersions[index] + "\"");
                         File.WriteAllText(
                             caseManifest, caseLegacy, new UTF8Encoding(false));
@@ -2314,7 +2314,7 @@ namespace GohFrameTune.Tests
                 StringWriter output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
                     new string[] { "--version" }, output, output), "版本命令应成功");
-                ctx.AreEqual("GOH FrameTune 2.2.2 — by otto karius",
+                ctx.AreEqual("GOH FrameTune 2.2.3 — by otto karius",
                     output.ToString().Trim(), "版本行必须精确");
                 output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
@@ -2343,13 +2343,13 @@ namespace GohFrameTune.Tests
                     }, output, output), "互斥安装模式应返回 2");
             });
 
-            ctx.Run("CliRunner：--output-dir 自动导出、模式互斥与 2.2.2 版本行", delegate
+            ctx.Run("CliRunner：--output-dir 自动导出、模式互斥与 2.2.3 版本行", delegate
             {
                 StringWriter output = new StringWriter();
                 ctx.AreEqual(0, CliRunner.Run(
                     new string[] { "--version" }, output, output),
                     "版本命令应成功");
-                ctx.AreEqual("GOH FrameTune 2.2.2 — by otto karius",
+                ctx.AreEqual("GOH FrameTune 2.2.3 — by otto karius",
                     output.ToString().Trim(), "版本行必须精确");
 
                 output = new StringWriter();
@@ -2544,6 +2544,7 @@ namespace GohFrameTune.Tests
             RunUpdateAvailableTests(ctx);
             RunUpdateUpToDateTests(ctx);
             RunUpdateErrorTests(ctx);
+            RunUpdateWebFallbackTests(ctx);
         }
 
         /// <summary>验证严格 SemVer 解析、规范化与预发布优先级。</summary>
@@ -2552,8 +2553,8 @@ namespace GohFrameTune.Tests
         {
             ctx.Run("UpdateService：SemVer 严格解析与预发布优先级", delegate
             {
-                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.2", "2.2.1") > 0,
-                    "v2.2.2 必须大于 2.2.1");
+                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.3", "2.2.1") > 0,
+                    "v2.2.3 必须大于 2.2.1");
                 ctx.Check(ParsedSemVer.CompareSemVer("2.3.0", "2.3.0-rc.1") > 0,
                     "正式版必须大于同版本预发布");
                 ctx.Check(ParsedSemVer.CompareSemVer("2.3.0-rc.1", "2.3.0-beta.2") > 0,
@@ -2562,7 +2563,7 @@ namespace GohFrameTune.Tests
                     "beta.2 必须大于 beta.1");
                 ctx.Check(ParsedSemVer.CompareSemVer("2.3.0-1", "2.3.0-alpha") < 0,
                     "纯数字预发布标识必须低于字母标识");
-                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.2", "2.2.2") == 0,
+                ctx.Check(ParsedSemVer.CompareSemVer("v2.2.3", "2.2.3") == 0,
                     "v 前缀必须被规范化为相等版本");
 
                 ParsedSemVer parsed;
@@ -2682,7 +2683,7 @@ namespace GohFrameTune.Tests
                 };
 
                 UpdateCheckResult result = UpdateService.CheckLatest(
-                    "2.2.2", "zh-CN", fetch);
+                    "2.2.3", "zh-CN", fetch);
                 ctx.Check(result.Status == UpdateCheckStatus.UpdateAvailable,
                     "v2.3.0 必须判定为发现新版本");
                 ctx.AreEqual("2.3.0", result.LatestVersion,
@@ -2732,7 +2733,7 @@ namespace GohFrameTune.Tests
                     "API Accept 必须精确");
                 ctx.AreEqual(string.Empty, result.ErrorMessage,
                     "成功结果不得携带错误消息");
-                ctx.AreEqual("2.2.2", result.CurrentVersion,
+                ctx.AreEqual("2.2.3", result.CurrentVersion,
                     "当前版本必须规范化");
             });
         }
@@ -2743,7 +2744,7 @@ namespace GohFrameTune.Tests
         {
             ctx.Run("UpdateService：相等或更低版本判定最新且不拉取 SHA-256", delegate
             {
-                string[] remoteTags = new string[] { "v2.2.2", "v2.2.0" };
+                string[] remoteTags = new string[] { "v2.2.3", "v2.2.0" };
                 for (int index = 0; index < remoteTags.Length; index++)
                 {
                     int calls = 0;
@@ -2760,7 +2761,7 @@ namespace GohFrameTune.Tests
                             true, true, null));
                     };
                     UpdateCheckResult result = UpdateService.CheckLatest(
-                        "2.2.2", "zh-CN", fetch);
+                        "2.2.3", "zh-CN", fetch);
                     ctx.Check(result.Status == UpdateCheckStatus.UpToDate,
                         tag + " 必须判定为已是最新");
                     ctx.AreEqual(tag.Substring(1), result.LatestVersion,
@@ -2889,7 +2890,7 @@ namespace GohFrameTune.Tests
             for (int index = 0; index < languages.Length; index++)
             {
                 UpdateCheckResult result = UpdateService.CheckLatest(
-                    "2.2.2", languages[index], fetch);
+                    "2.2.3", languages[index], fetch);
                 ctx.Check(result.Status == UpdateCheckStatus.Error,
                     label + " 必须收敛为 Error");
                 ctx.Check(!string.IsNullOrEmpty(result.ErrorMessage),
@@ -2907,9 +2908,263 @@ namespace GohFrameTune.Tests
                 }
                 ctx.AreEqual(Product.GitHubReleasesPageUrl, result.ReleaseUrl,
                     label + " 的 ReleaseUrl 必须安全回退到固定发布页");
-                ctx.AreEqual("2.2.2", result.CurrentVersion,
+                ctx.AreEqual("2.2.3", result.CurrentVersion,
                     label + " 的当前版本必须保留规范化值");
             }
+        }
+
+        /// <summary>
+        /// 验证 API 403 限流后的官方网页只读降级：新版本发现、仅便携版附件、
+        /// SHA-256 与 Atom 纯文本说明，以及已是最新时绝不多发请求。
+        /// </summary>
+        /// <param name="ctx">测试上下文。</param>
+        private static void RunUpdateWebFallbackTests(TestContext ctx)
+        {
+            ctx.Run("UpdateService：API 403 限流时自动降级网页通道并发现仅便携版新版本", delegate
+            {
+                const string tag = "v2.3.0";
+                string redirectUrl =
+                    "https://github.com/otto-karius/GOH_FrameTune/releases/tag/" + tag;
+                string portableName = "GOHFrameTune_" + tag + "_Portable.zip";
+                string downloadPath = "/otto-karius/GOH_FrameTune/releases/download/"
+                    + tag + "/" + portableName;
+                string shaName = portableName + ".sha256";
+                string shaUrl = "https://github.com" + downloadPath + ".sha256";
+                string expandedUrl = Product.GitHubReleasesPageUrl
+                    + "/expanded_assets/" + Uri.EscapeDataString(tag);
+                string expectedSha = Sha256(
+                    Encoding.UTF8.GetBytes("portable-sha-payload"))
+                    + "  " + portableName;
+                int apiCalls = 0;
+                int expandedCalls = 0;
+                int atomCalls = 0;
+                int shaCalls = 0;
+                int resolverCalls = 0;
+
+                UpdateFetchBytes fetch = delegate(
+                    string url, IDictionary<string, string> headers,
+                    int timeoutMs, int maxBytes)
+                {
+                    if (string.Equals(
+                        url, Product.GitHubLatestReleaseApiUrl, StringComparison.Ordinal))
+                    {
+                        apiCalls++;
+                        throw new WebException(
+                            "HTTP 403 rate limit exceeded",
+                            WebExceptionStatus.ProtocolError);
+                    }
+                    if (string.Equals(url, expandedUrl, StringComparison.Ordinal))
+                    {
+                        expandedCalls++;
+                        ctx.AreEqual(UpdateService.MaxWebResponseBytes, maxBytes,
+                            "expanded_assets 响应上限必须为 512 KB");
+                        StringBuilder html = new StringBuilder();
+                        html.Append("<a href=\"").Append(downloadPath)
+                            .Append("\">").Append(portableName).Append("</a>");
+                        html.Append("<a href=\"").Append(downloadPath)
+                            .Append(".sha256\">").Append(shaName).Append("</a>");
+                        return Encoding.UTF8.GetBytes(html.ToString());
+                    }
+                    if (string.Equals(
+                        url, Product.GitHubReleasesAtomUrl, StringComparison.Ordinal))
+                    {
+                        atomCalls++;
+                        ctx.AreEqual(UpdateService.MaxWebResponseBytes, maxBytes,
+                            "releases.atom 响应上限必须为 512 KB");
+                        return Encoding.UTF8.GetBytes(BuildAtomFeed(
+                            tag, "GOH FrameTune " + tag,
+                            "2026-12-05T08:00:00Z",
+                            "&lt;h2&gt;v2.3.0&lt;/h2&gt;"
+                                + "&lt;p&gt;仅便携版 &amp; 更省内存&lt;/p&gt;"
+                                + "&lt;ul&gt;&lt;li&gt;新增 4K 自适应&lt;/li&gt;&lt;/ul&gt;"));
+                    }
+                    if (string.Equals(url, shaUrl, StringComparison.Ordinal))
+                    {
+                        shaCalls++;
+                        ctx.AreEqual(UpdateService.MaxSha256ResponseBytes, maxBytes,
+                            "Portable.zip.sha256 响应上限必须为 4 KB");
+                        return Encoding.UTF8.GetBytes(expectedSha + "\r\n");
+                    }
+                    throw new InvalidOperationException("意外请求地址：" + url);
+                };
+                UpdateResolveRedirectLocation resolve = delegate(
+                    string url, IDictionary<string, string> headers, int timeoutMs)
+                {
+                    resolverCalls++;
+                    ctx.AreEqual(Product.GitHubLatestReleaseWebUrl, url,
+                        "网页降级必须命中官方 /releases/latest");
+                    ctx.AreEqual(UpdateService.DefaultTimeoutMs, timeoutMs,
+                        "重定向解析超时必须为默认值");
+                    ctx.Check(headers != null,
+                        "网页降级请求头必须非空");
+                    ctx.Check(headers != null && headers.ContainsKey("Accept"),
+                        "网页降级请求头必须携带 Accept");
+                    return redirectUrl;
+                };
+
+                UpdateCheckResult result = UpdateService.CheckLatest(
+                    "2.2.3", "zh-CN", fetch, resolve);
+                ctx.AreEqual(1, apiCalls, "必须先且只请求一次 API");
+                ctx.AreEqual(1, resolverCalls, "必须解析一次权威跳转");
+                ctx.AreEqual(1, expandedCalls,
+                    "必须只读拉取一次 expanded_assets");
+                ctx.AreEqual(1, atomCalls, "必须只读拉取一次 releases.atom");
+                ctx.AreEqual(1, shaCalls,
+                    "必须拉取一次 Portable.zip.sha256");
+                ctx.Check(result.Status == UpdateCheckStatus.UpdateAvailable,
+                    "403 降级后仍必须发现新版本");
+                ctx.AreEqual("2.3.0", result.LatestVersion,
+                    "网页 tag 必须规范化为 2.3.0");
+                ctx.AreEqual(tag, result.TagName, "网页 tag 必须保留原值");
+                ctx.AreEqual("GOH FrameTune " + tag, result.ReleaseName,
+                    "Atom 标题必须覆盖默认展示名称");
+                ctx.AreEqual(redirectUrl, result.ReleaseUrl,
+                    "发布页按钮必须指向权威 tag 地址");
+                ctx.Check(result.SetupAsset == null,
+                    "仅便携版 Release 不得凭空产生 Setup 附件");
+                ctx.Check(result.PortableAsset != null,
+                    "必须识别仅有 Portable.zip 的附件结构");
+                ctx.AreEqual(portableName, result.PortableAsset.Name,
+                    "便携版附件名称必须精确");
+                ctx.AreEqual("https://github.com" + downloadPath,
+                    result.PortableAsset.DownloadUrl,
+                    "便携版下载地址必须精确");
+                ctx.AreEqual(expectedSha, result.Sha256Text,
+                    "必须自动拉取 Portable.zip.sha256");
+                ctx.Check(result.Notes.IndexOf(
+                    "仅便携版 & 更省内存", StringComparison.Ordinal) >= 0,
+                    "Atom 实体必须被解码为纯文本");
+                ctx.Check(result.Notes.IndexOf(
+                    "新增 4K 自适应", StringComparison.Ordinal) >= 0,
+                    "Atom 列表内容必须被提取");
+                ctx.Check(result.Notes.IndexOf('<') < 0,
+                    "Notes 不得残留裸 HTML 标签");
+                ctx.Check(result.Notes.IndexOf(
+                    "&lt;", StringComparison.Ordinal) < 0,
+                    "Notes 不得残留未解码的 HTML 实体");
+                ctx.AreEqual("2026-12-05T08:00:00Z", result.PublishedAt,
+                    "Atom updated 必须映射为发布时间");
+                ctx.AreEqual(string.Empty, result.ErrorMessage,
+                    "降级成功结果不得携带错误消息");
+            });
+
+            ctx.Run("UpdateService：API 403 限流时降级网页通道判定已是最新且不发多余请求", delegate
+            {
+                const string tag = "v2.2.3";
+                string redirectUrl =
+                    "https://github.com/otto-karius/GOH_FrameTune/releases/tag/" + tag;
+                int fetchCalls = 0;
+                int extraCalls = 0;
+                int resolverCalls = 0;
+                UpdateFetchBytes fetch = delegate(
+                    string url, IDictionary<string, string> headers,
+                    int timeoutMs, int maxBytes)
+                {
+                    fetchCalls++;
+                    if (string.Equals(
+                        url, Product.GitHubLatestReleaseApiUrl, StringComparison.Ordinal))
+                    {
+                        throw new WebException(
+                            "HTTP 403 rate limit exceeded",
+                            WebExceptionStatus.ProtocolError);
+                    }
+                    extraCalls++;
+                    return new byte[] { 1, 2, 3 };
+                };
+                UpdateResolveRedirectLocation resolve = delegate(
+                    string url, IDictionary<string, string> headers, int timeoutMs)
+                {
+                    resolverCalls++;
+                    return redirectUrl;
+                };
+
+                UpdateCheckResult result = UpdateService.CheckLatest(
+                    "2.2.3", "zh-CN", fetch, resolve);
+                ctx.AreEqual(1, fetchCalls,
+                    "仅允许一次 API 抓取，不得发起增强请求");
+                ctx.AreEqual(1, resolverCalls,
+                    "必须解析一次权威跳转");
+                ctx.AreEqual(0, extraCalls,
+                    "已是最新时不得请求 expanded_assets / releases.atom / .sha256");
+                ctx.Check(result.Status == UpdateCheckStatus.UpToDate,
+                    "v2.2.3 对当前 2.2.3 必须判定已是最新");
+                ctx.AreEqual("2.2.3", result.LatestVersion,
+                    "最新版本必须规范化");
+                ctx.AreEqual(redirectUrl, result.ReleaseUrl,
+                    "已是最新时发布页地址也必须保留权威 tag 地址");
+                ctx.AreEqual(string.Empty, result.ErrorMessage,
+                    "成功结果不得携带错误消息");
+            });
+
+            ctx.Run("UpdateService：API 与网页双通道均失败时收敛为双语 Error", delegate
+            {
+                string[] languages = new string[] { "zh-CN", "en-US" };
+                string[] messages = new string[languages.Length];
+                for (int index = 0; index < languages.Length; index++)
+                {
+                    UpdateFetchBytes fetch = delegate(
+                        string url, IDictionary<string, string> headers,
+                        int timeoutMs, int maxBytes)
+                    {
+                        throw new WebException(
+                            "HTTP 403 rate limit exceeded",
+                            WebExceptionStatus.ProtocolError);
+                    };
+                    UpdateResolveRedirectLocation resolve = delegate(
+                        string url, IDictionary<string, string> headers,
+                        int timeoutMs)
+                    {
+                        throw new WebException(
+                            "web channel unavailable",
+                            WebExceptionStatus.ConnectFailure);
+                    };
+                    UpdateCheckResult result = UpdateService.CheckLatest(
+                        "2.2.3", languages[index], fetch, resolve);
+                    ctx.Check(result.Status == UpdateCheckStatus.Error,
+                        languages[index] + " 双通道失败必须收敛为 Error");
+                    ctx.Check(!string.IsNullOrEmpty(result.ErrorMessage),
+                        languages[index] + " 必须返回明确错误提示");
+                    ctx.Check(result.ErrorMessage.IndexOf(
+                        "403", StringComparison.Ordinal) >= 0,
+                        languages[index] + " 错误提示必须保留 403 限流上下文");
+                    ctx.AreEqual(Product.GitHubReleasesPageUrl,
+                        result.ReleaseUrl,
+                        languages[index] + " 发布页按钮必须安全回退到固定发布页");
+                    ctx.AreEqual("2.2.3", result.CurrentVersion,
+                        languages[index] + " 当前版本必须保留规范化值");
+                    messages[index] = result.ErrorMessage;
+                }
+                ctx.Check(!string.Equals(
+                    messages[0], messages[1], StringComparison.Ordinal),
+                    "中英文双通道失败提示必须使用各自语言");
+            });
+        }
+
+        /// <summary>构造离线 Atom 订阅条目，content 由调用方提供已转义的 HTML 文本。</summary>
+        /// <param name="tag">Release tag。</param>
+        /// <param name="title">Atom 标题。</param>
+        /// <param name="updated">Atom 更新时间。</param>
+        /// <param name="escapedHtml">已做 XML 实体转义的 HTML 正文。</param>
+        /// <returns>Atom 文本。</returns>
+        private static string BuildAtomFeed(
+            string tag, string title, string updated, string escapedHtml)
+        {
+            StringBuilder atom = new StringBuilder();
+            atom.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+            atom.Append("<feed xmlns=\"http://www.w3.org/2005/Atom\">");
+            atom.Append("<entry>");
+            atom.Append("<id>tag:github.com,2008:Repository/1/")
+                .Append(tag).Append("</id>");
+            atom.Append("<updated>").Append(updated).Append("</updated>");
+            atom.Append("<link rel=\"alternate\" type=\"text/html\" href=\"")
+                .Append(Product.GitHubReleasesPageUrl).Append("/tag/")
+                .Append(tag).Append("\"/>");
+            atom.Append("<title>").Append(title).Append("</title>");
+            atom.Append("<content type=\"html\">").Append(escapedHtml)
+                .Append("</content>");
+            atom.Append("</entry>");
+            atom.Append("</feed>");
+            return atom.ToString();
         }
 
         /// <summary>读取本地化模板中第一个占位符之前的固定前缀。</summary>

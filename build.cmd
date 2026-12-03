@@ -25,7 +25,7 @@ if not exist "dist" mkdir "dist"
 if exist "dist\GOHFrameTune.exe" del /q "dist\GOHFrameTune.exe"
 if exist "dist\GOHFrameTune.exe.sha256" del /q "dist\GOHFrameTune.exe.sha256"
 
-echo [BUILD] Compiling GOH FrameTune 2.2.2 single-file portable EXE with zero warnings...
+echo [BUILD] Compiling GOH FrameTune 2.2.3 single-file portable EXE with zero warnings...
 "%CSC%" /nologo /target:winexe /platform:anycpu /langversion:5 /warn:4 /warnaserror+ /optimize+ /codepage:65001 ^
   /main:GohFrameTune.Program ^
   /win32icon:"assets\app.ico" ^

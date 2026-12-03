@@ -468,7 +468,9 @@ namespace GohFrameTune.App
             form.BackColor = Canvas;
             form.ForeColor = Text;
             form.Font = Body;
-            form.AutoScaleMode = AutoScaleMode.Dpi;
+            // 全项目统一使用精确的 S(px) 缩放体系，关闭 .NET 自动 DPI 缩放，
+            // 彻底杜绝 AutoScaleMode.Dpi 与手动缩放叠加造成的双重缩放。
+            form.AutoScaleMode = AutoScaleMode.None;
             form.Icon = GetAppIcon();
             form.ShowIcon = true;
         }
@@ -579,7 +581,9 @@ namespace GohFrameTune.App
         private static extern bool DestroyIcon(IntPtr handle);
 
         /// <summary>
-        /// 读取控件当前水平 DPI 并换算为缩放比例；失败或低于 96 DPI 时回退 1.0。
+        /// 读取控件当前真实 DPI 并换算为缩放比例。
+        /// 已创建句柄时优先使用 GetDpiForWindow；尚未创建句柄时按目标屏幕探测，
+        /// 绝不以 CreateGraphics 抢先创建主屏句柄，最后才回退旧版 GDI 方案。
         /// </summary>
         /// <param name="control">用于读取 DPI 的控件；允许为 null。</param>
         /// <returns>不小于 1.0 的 DPI 缩放比例。</returns>
@@ -589,23 +593,418 @@ namespace GohFrameTune.App
             {
                 return 1.0f;
             }
+            float scale = 0.0f;
+            if (control.IsHandleCreated)
+            {
+                try
+                {
+                    uint windowDpi = GetDpiForWindow(control.Handle);
+                    if (windowDpi > 0)
+                    {
+                        scale = windowDpi / 96.0f;
+                    }
+                }
+                catch (Exception)
+                {
+                    // 低版本 Windows 没有 GetDpiForWindow，继续走屏幕探测。
+                }
+            }
+            if (!IsUsableScale(scale))
+            {
+                Screen screen = GetTargetScreen(control);
+                if (screen != null)
+                {
+                    scale = GetDpiScaleForScreen(screen);
+                }
+            }
+            if (!IsUsableScale(scale))
+            {
+                try
+                {
+                    using (Graphics graphics = control.CreateGraphics())
+                    {
+                        scale = graphics.DpiX / 96.0f;
+                    }
+                }
+                catch (Exception)
+                {
+                    // 控件尚未创建句柄或绘图表面不可用时安全回退到 100%。
+                }
+            }
+            return NormalizeScale(scale);
+        }
+
+        /// <summary>
+        /// 定位界面应打开的目标屏幕：优先所属控件，其次鼠标所在屏幕，最后主屏。
+        /// </summary>
+        /// <param name="ownerOrNull">所属控件；允许为 null。</param>
+        /// <returns>目标屏幕；极端环境无屏幕信息时返回 null。</returns>
+        public static Screen GetTargetScreen(Control ownerOrNull)
+        {
             try
             {
-                using (Graphics graphics = control.CreateGraphics())
+                if (ownerOrNull != null)
                 {
-                    float scale = graphics.DpiX / 96.0f;
-                    if (float.IsNaN(scale) || float.IsInfinity(scale) || scale < 1.0f)
-                    {
-                        return 1.0f;
-                    }
-                    return scale;
+                    return Screen.FromControl(ownerOrNull);
                 }
             }
             catch (Exception)
             {
-                // 控件尚未创建句柄或绘图表面不可用时安全回退到 100%。
+                // 控件尚未创建句柄或屏幕枚举失败时继续走鼠标位置。
+            }
+            try
+            {
+                return Screen.FromPoint(Cursor.Position);
+            }
+            catch (Exception)
+            {
+                // 无交互桌面或屏幕枚举失败时回退主屏。
+            }
+            try
+            {
+                return Screen.PrimaryScreen;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 读取指定屏幕的真实有效 DPI；优先 shcore.GetDpiForMonitor，
+        /// 失败时回退主屏 DC 的 LOGPIXELSX，绝不触发窗口创建。
+        /// </summary>
+        /// <param name="screen">目标屏幕；允许为 null。</param>
+        /// <returns>不小于 1.0 的 DPI 缩放比例。</returns>
+        public static float GetDpiScaleForScreen(Screen screen)
+        {
+            if (screen != null)
+            {
+                try
+                {
+                    Rectangle bounds = screen.Bounds;
+                    NativePoint point = new NativePoint();
+                    point.X = bounds.X + bounds.Width / 2;
+                    point.Y = bounds.Y + bounds.Height / 2;
+                    IntPtr monitor = MonitorFromPoint(point, MonitorDefaultToNearest);
+                    if (monitor != IntPtr.Zero)
+                    {
+                        uint dpiX;
+                        uint dpiY;
+                        int result = GetDpiForMonitor(
+                            monitor, MdtEffectiveDpi, out dpiX, out dpiY);
+                        if (result == 0 && dpiX > 0)
+                        {
+                            return NormalizeScale(dpiX / 96.0f);
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Windows 8.1 以下没有 shcore.GetDpiForMonitor，安全回退。
+                }
+            }
+            try
+            {
+                IntPtr device = GetDC(IntPtr.Zero);
+                if (device != IntPtr.Zero)
+                {
+                    try
+                    {
+                        int logPixels = GetDeviceCaps(device, LogPixelsX);
+                        if (logPixels > 0)
+                        {
+                            return NormalizeScale(logPixels / 96.0f);
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseDC(IntPtr.Zero, device);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // GDI 不可用时回退 100%，绝不抛出异常。
+            }
+            return 1.0f;
+        }
+
+        /// <summary>读取 WM_DPICHANGED 的 wParam 并换算出新 DPI 缩放。</summary>
+        /// <param name="wParam">消息 wParam。</param>
+        /// <returns>不小于 1.0 的新缩放比例。</returns>
+        public static float ReadDpiScaleFromWParam(IntPtr wParam)
+        {
+            int dpi = (int)(wParam.ToInt64() & 0xFFFFL);
+            return NormalizeScale(dpi / 96.0f);
+        }
+
+        /// <summary>读取 WM_DPICHANGED 的 lParam 系统建议窗口矩形。</summary>
+        /// <param name="lParam">消息 lParam。</param>
+        /// <returns>建议矩形；指针无效时返回空矩形。</returns>
+        public static Rectangle ReadSuggestedBoundsFromLParam(IntPtr lParam)
+        {
+            if (lParam == IntPtr.Zero)
+            {
+                return Rectangle.Empty;
+            }
+            try
+            {
+                NativeRect rect = (NativeRect)Marshal.PtrToStructure(
+                    lParam, typeof(NativeRect));
+                return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+            }
+            catch (Exception)
+            {
+                return Rectangle.Empty;
+            }
+        }
+
+        /// <summary>
+        /// 把窗口矩形钳制到工作区安全边界内，并保证不小于最小尺寸。
+        /// </summary>
+        /// <param name="suggested">系统建议或当前窗口矩形。</param>
+        /// <param name="workingArea">目标屏幕工作区。</param>
+        /// <param name="minimumSize">最小窗口尺寸。</param>
+        /// <returns>完整落在工作区内的窗口矩形。</returns>
+        public static Rectangle ClampWindowBounds(
+            Rectangle suggested, Rectangle workingArea, Size minimumSize)
+        {
+            if (workingArea.Width <= 0 || workingArea.Height <= 0)
+            {
+                return suggested;
+            }
+            int minWidth = Math.Max(1, Math.Min(minimumSize.Width, workingArea.Width));
+            int minHeight = Math.Max(1, Math.Min(minimumSize.Height, workingArea.Height));
+            int width = Math.Max(suggested.Width, minWidth);
+            int height = Math.Max(suggested.Height, minHeight);
+            if (width > workingArea.Width)
+            {
+                width = workingArea.Width;
+            }
+            if (height > workingArea.Height)
+            {
+                height = workingArea.Height;
+            }
+            int left = suggested.X;
+            int top = suggested.Y;
+            if (left < workingArea.Left)
+            {
+                left = workingArea.Left;
+            }
+            if (left + width > workingArea.Right)
+            {
+                left = workingArea.Right - width;
+            }
+            if (top < workingArea.Top)
+            {
+                top = workingArea.Top;
+            }
+            if (top + height > workingArea.Bottom)
+            {
+                top = workingArea.Bottom - height;
+            }
+            return new Rectangle(left, top, width, height);
+        }
+
+        /// <summary>
+        /// 把自适应度量进一步收紧到工作区指定比例以内，用于弹窗 92% 安全边界。
+        /// </summary>
+        /// <param name="metrics">原始度量。</param>
+        /// <param name="workingArea">目标屏幕工作区。</param>
+        /// <param name="ratio">0..1 的工作区占比上限。</param>
+        /// <returns>收紧后的度量。</returns>
+        public static AdaptiveWindowMetrics ClampMetricsToWorkingRatio(
+            AdaptiveWindowMetrics metrics, Rectangle workingArea, double ratio)
+        {
+            if (workingArea.Width <= 0 || workingArea.Height <= 0)
+            {
+                return metrics;
+            }
+            double safeRatio = ratio;
+            if (safeRatio <= 0.0 || safeRatio > 1.0)
+            {
+                safeRatio = 0.92;
+            }
+            int maxWidth = Math.Max(1, (int)(workingArea.Width * safeRatio));
+            int maxHeight = Math.Max(1, (int)(workingArea.Height * safeRatio));
+            int width = Math.Max(
+                1, Math.Min(metrics.InitialSize.Width, maxWidth));
+            int height = Math.Max(
+                1, Math.Min(metrics.InitialSize.Height, maxHeight));
+            int minWidth = Math.Max(
+                1, Math.Min(metrics.MinimumSize.Width, width));
+            int minHeight = Math.Max(
+                1, Math.Min(metrics.MinimumSize.Height, height));
+            int left = workingArea.X + (workingArea.Width - width) / 2;
+            int top = workingArea.Y + (workingArea.Height - height) / 2;
+            left = ClampInt(left, workingArea.Left, workingArea.Right - width);
+            top = ClampInt(top, workingArea.Top, workingArea.Bottom - height);
+            return new AdaptiveWindowMetrics(
+                new Size(width, height), new Size(minWidth, minHeight),
+                new Point(left, top));
+        }
+
+        /// <summary>
+        /// 处理固定尺寸弹窗的 WM_DPICHANGED：更新缩放并钳制边界，不重建内容。
+        /// </summary>
+        /// <param name="form">目标弹窗。</param>
+        /// <param name="m">Windows 消息。</param>
+        /// <param name="currentScale">当前缩放比例。</param>
+        /// <param name="designWidth">96 DPI 设计宽度。</param>
+        /// <param name="designHeight">96 DPI 设计高度。</param>
+        /// <param name="minDesignWidth">96 DPI 最小宽度。</param>
+        /// <param name="minDesignHeight">96 DPI 最小高度。</param>
+        /// <returns>更新后的缩放比例；未变化时返回原值。</returns>
+        public static float HandleFixedDialogDpiChanged(
+            Form form, Message m, float currentScale,
+            int designWidth, int designHeight,
+            int minDesignWidth, int minDesignHeight)
+        {
+            if (form == null)
+            {
+                return currentScale;
+            }
+            float nextScale = ReadDpiScaleFromWParam(m.WParam);
+            if (Math.Abs(nextScale - currentScale) < 0.01f)
+            {
+                return currentScale;
+            }
+            Screen screen = GetTargetScreen(form);
+            Rectangle workingArea = screen == null
+                ? Rectangle.Empty : screen.WorkingArea;
+            AdaptiveWindowMetrics metrics = ClampMetricsToWorkingRatio(
+                ComputeAdaptiveWindowMetrics(
+                    workingArea, nextScale,
+                    designWidth, designHeight,
+                    minDesignWidth, minDesignHeight,
+                    false, designWidth, designHeight),
+                workingArea, 0.92);
+            form.MinimumSize = metrics.MinimumSize;
+            Rectangle suggested = ReadSuggestedBoundsFromLParam(m.LParam);
+            if (suggested.Width <= 0 || suggested.Height <= 0)
+            {
+                suggested = form.Bounds;
+            }
+            form.Bounds = ClampWindowBounds(
+                suggested, workingArea, metrics.MinimumSize);
+            return nextScale;
+        }
+
+        /// <summary>
+        /// 计算主窗体或弹窗在目标屏幕上的自适应初始尺寸、最小尺寸与居中位置。
+        /// 纯数学实现，便于在任意模拟工作区与 DPI 下直接断言。
+        /// </summary>
+        /// <param name="workingArea">目标屏幕工作区。</param>
+        /// <param name="dpiScale">DPI 缩放比例。</param>
+        /// <param name="designWidth">96 DPI 设计宽度。</param>
+        /// <param name="designHeight">96 DPI 设计高度。</param>
+        /// <param name="minDesignWidth">96 DPI 最小宽度。</param>
+        /// <param name="minDesignHeight">96 DPI 最小高度。</param>
+        /// <param name="useScreenFillRatio">是否按工作区 82%×84% 舒展。</param>
+        /// <param name="maxDesignWidth">96 DPI 最大宽度上限。</param>
+        /// <param name="maxDesignHeight">96 DPI 最大高度上限。</param>
+        /// <returns>自适应窗口度量。</returns>
+        public static AdaptiveWindowMetrics ComputeAdaptiveWindowMetrics(
+            Rectangle workingArea, float dpiScale,
+            int designWidth, int designHeight,
+            int minDesignWidth, int minDesignHeight,
+            bool useScreenFillRatio, int maxDesignWidth, int maxDesignHeight)
+        {
+            float scale = NormalizeScale(dpiScale);
+            int designW = Math.Max(1, Scale(designWidth, scale));
+            int designH = Math.Max(1, Scale(designHeight, scale));
+            int scaledMinW = Math.Max(1, Scale(minDesignWidth, scale));
+            int scaledMinH = Math.Max(1, Scale(minDesignHeight, scale));
+            if (workingArea.Width <= 0 || workingArea.Height <= 0)
+            {
+                return new AdaptiveWindowMetrics(
+                    new Size(designW, designH),
+                    new Size(scaledMinW, scaledMinH),
+                    Point.Empty);
+            }
+
+            // 工作区安全边界：左右各留 12 逻辑像素、上下各留 18/18 逻辑像素，
+            // 同时保证边界本身不超过工作区，避免任务栏或底栏遮住按钮。
+            int maxSafeW = Math.Min(
+                workingArea.Width,
+                Math.Max(Scale(360, scale), workingArea.Width - Scale(24, scale)));
+            int maxSafeH = Math.Min(
+                workingArea.Height,
+                Math.Max(Scale(280, scale), workingArea.Height - Scale(36, scale)));
+            maxSafeW = Math.Max(1, maxSafeW);
+            maxSafeH = Math.Max(1, maxSafeH);
+
+            // 最小尺寸不得超过工作区 92%，并再次服从安全边界。
+            int minW = Math.Min(scaledMinW, (int)(workingArea.Width * 0.92));
+            int minH = Math.Min(scaledMinH, (int)(workingArea.Height * 0.92));
+            minW = Math.Max(1, Math.Min(minW, maxSafeW));
+            minH = Math.Max(1, Math.Min(minH, maxSafeH));
+            minW = Math.Min(minW, maxSafeW);
+            minH = Math.Min(minH, maxSafeH);
+
+            int desiredW = designW;
+            int desiredH = designH;
+            if (useScreenFillRatio)
+            {
+                desiredW = Math.Max(
+                    designW, (int)Math.Round(workingArea.Width * 0.82));
+                desiredH = Math.Max(
+                    designH, (int)Math.Round(workingArea.Height * 0.84));
+                desiredW = Math.Min(desiredW, Math.Max(1, Scale(maxDesignWidth, scale)));
+                desiredH = Math.Min(desiredH, Math.Max(1, Scale(maxDesignHeight, scale)));
+            }
+            int width = ClampInt(desiredW, minW, maxSafeW);
+            int height = ClampInt(desiredH, minH, maxSafeH);
+            int left = workingArea.X + (workingArea.Width - width) / 2;
+            int top = workingArea.Y + (workingArea.Height - height) / 2;
+            left = ClampInt(left, workingArea.Left, workingArea.Right - width);
+            top = ClampInt(top, workingArea.Top, workingArea.Bottom - height);
+            return new AdaptiveWindowMetrics(
+                new Size(width, height), new Size(minW, minH),
+                new Point(left, top));
+        }
+
+        /// <summary>判断缩放比例是否为有限且不小于 1.0 的有效值。</summary>
+        /// <param name="scale">待检查比例。</param>
+        /// <returns>有效时返回 true。</returns>
+        private static bool IsUsableScale(float scale)
+        {
+            return !float.IsNaN(scale) && !float.IsInfinity(scale) && scale >= 1.0f;
+        }
+
+        /// <summary>把任意比例规范为不小于 1.0 的有限值。</summary>
+        /// <param name="scale">原始比例。</param>
+        /// <returns>规范化比例。</returns>
+        private static float NormalizeScale(float scale)
+        {
+            if (float.IsNaN(scale) || float.IsInfinity(scale) || scale < 1.0f)
+            {
                 return 1.0f;
             }
+            return scale;
+        }
+
+        /// <summary>把整数钳制到闭区间内。</summary>
+        /// <param name="value">原始值。</param>
+        /// <param name="minimum">下界。</param>
+        /// <param name="maximum">上界。</param>
+        /// <returns>钳制后的值。</returns>
+        private static int ClampInt(int value, int minimum, int maximum)
+        {
+            if (maximum < minimum)
+            {
+                maximum = minimum;
+            }
+            if (value < minimum)
+            {
+                return minimum;
+            }
+            if (value > maximum)
+            {
+                return maximum;
+            }
+            return value;
         }
 
         /// <summary>
@@ -670,7 +1069,16 @@ namespace GohFrameTune.App
             Label label = CreateLabel(text, font, color);
             label.AutoSize = false;
             label.Width = width < 0 ? 0 : width;
-            label.Height = 44;
+            // 按实际字体与可用宽度实测换行高度，彻底替代写死的 44 像素。
+            int measured = 0;
+            if (font != null && label.Width > 0)
+            {
+                measured = TextRenderer.MeasureText(
+                    label.Text, font, new Size(label.Width, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
+            }
+            int fontHeight = font == null ? 0 : font.Height;
+            label.Height = Math.Max(Math.Max(measured, fontHeight) + 4, 1);
             label.AutoEllipsis = false;
             return label;
         }
@@ -937,6 +1345,59 @@ namespace GohFrameTune.App
             }
         }
 
+        private const uint MonitorDefaultToNearest = 2;
+
+        private const int MdtEffectiveDpi = 0;
+
+        private const int LogPixelsX = 88;
+
+        /// <summary>Win32 点结构，仅用于 MonitorFromPoint。</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            /// <summary>横坐标。</summary>
+            public int X;
+
+            /// <summary>纵坐标。</summary>
+            public int Y;
+        }
+
+        /// <summary>Win32 矩形结构，仅用于读取 WM_DPICHANGED 建议窗口。</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            /// <summary>左边界。</summary>
+            public int Left;
+
+            /// <summary>上边界。</summary>
+            public int Top;
+
+            /// <summary>右边界。</summary>
+            public int Right;
+
+            /// <summary>下边界。</summary>
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr handle);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr handle, IntPtr device);
+
+        [DllImport("gdi32.dll")]
+        private static extern int GetDeviceCaps(IntPtr device, int index);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(
+            IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
         /// <summary>按优先顺序解析系统中真实存在的字体族。</summary>
         /// <param name="candidates">候选字体族名称。</param>
         /// <returns>第一个可用的字体族名称。</returns>
@@ -967,6 +1428,49 @@ namespace GohFrameTune.App
                 // 字体枚举在受限环境中可能失败，继续走安全回退。
             }
             return SystemFonts.MessageBoxFont.FontFamily.Name;
+        }
+    }
+
+    /// <summary>
+    /// 自适应窗口度量：初始尺寸、最小尺寸与在当前工作区内居中的位置。
+    /// 纯值对象，可安全跨线程比较与断言。
+    /// </summary>
+    public struct AdaptiveWindowMetrics
+    {
+        private readonly Size _initialSize;
+
+        private readonly Size _minimumSize;
+
+        private readonly Point _centeredLocation;
+
+        /// <summary>创建一组完整的自适应窗口度量。</summary>
+        /// <param name="initialSize">初始窗口尺寸。</param>
+        /// <param name="minimumSize">最小窗口尺寸。</param>
+        /// <param name="centeredLocation">居中且不越界的左上角坐标。</param>
+        public AdaptiveWindowMetrics(
+            Size initialSize, Size minimumSize, Point centeredLocation)
+        {
+            _initialSize = initialSize;
+            _minimumSize = minimumSize;
+            _centeredLocation = centeredLocation;
+        }
+
+        /// <summary>初始窗口尺寸。</summary>
+        public Size InitialSize
+        {
+            get { return _initialSize; }
+        }
+
+        /// <summary>最小窗口尺寸。</summary>
+        public Size MinimumSize
+        {
+            get { return _minimumSize; }
+        }
+
+        /// <summary>在当前工作区内居中且不越界的左上角坐标。</summary>
+        public Point CenteredLocation
+        {
+            get { return _centeredLocation; }
         }
     }
 }

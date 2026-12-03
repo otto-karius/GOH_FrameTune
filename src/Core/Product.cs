@@ -14,10 +14,10 @@ namespace GohFrameTune.Core
         public const string AppAuthor = "by otto karius";
 
         /// <summary>语义化产品版本。</summary>
-        public const string AppVersion = "2.2.2";
+        public const string AppVersion = "2.2.3";
 
         /// <summary>程序集文件版本，供 Windows 文件属性显示。</summary>
-        public const string AssemblyFileVersion = "2.2.2.0";
+        public const string AssemblyFileVersion = "2.2.3.0";
 
         /// <summary>项目 GitHub 仓库地址。</summary>
         public const string GitHubRepoUrl =
@@ -30,6 +30,14 @@ namespace GohFrameTune.Core
         /// <summary>GitHub 最新正式版 Release 的只读 API 地址。</summary>
         public const string GitHubLatestReleaseApiUrl =
             "https://api.github.com/repos/otto-karius/GOH_FrameTune/releases/latest";
+
+        /// <summary>GitHub 官方最新正式版 Release 网页地址；API 限流时的只读降级入口。</summary>
+        public const string GitHubLatestReleaseWebUrl =
+            GitHubReleasesPageUrl + "/latest";
+
+        /// <summary>GitHub 官方 Releases Atom 订阅地址；用于只读补充发布时间与更新说明。</summary>
+        public const string GitHubReleasesAtomUrl =
+            GitHubRepoUrl + "/releases.atom";
 
         /// <summary>第二版分享码前缀，载荷为 schema_version=2 的规范 JSON。</summary>
         public const string ShareCodePrefixV2 = "GOHFT2:";
