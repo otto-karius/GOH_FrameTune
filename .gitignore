@@ -1,0 +1,21 @@
+# Build and local-only artifacts
+dist/
+obj/
+bin/
+*.exe
+*.zip
+*.dll
+*.pdb
+*.user
+*.suo
+*.log
+.vs/
+
+# Test and IDE working directories
+TestResults/
+.vscode/
+.idea/
+
+# Keep the required source assets tracked even if broad patterns are added later.
+!assets/app.ico
+!assets/sponsor_qr.jpg

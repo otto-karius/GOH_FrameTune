@@ -1,0 +1,95 @@
+name: CI Build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-build-package:
+    name: Test, build and package
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show Windows toolchain
+        shell: cmd
+        run: |
+          ver
+          if not exist "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" exit /b 1
+          powershell -NoProfile -Command "$PSVersionTable.PSVersion"
+
+      - name: Run test.cmd (tests, EXE, Portable ZIP, Setup EXE, SHA-256)
+        shell: cmd
+        run: test.cmd
+
+      - name: Verify release checksums
+        shell: pwsh
+        run: |
+          $items = @(
+            "dist/GOHFrameTune_v2.2.1_Portable.zip",
+            "dist/GOHFrameTune_v2.2.1_Setup.exe"
+          )
+          foreach ($path in $items) {
+            $sidecar = "$path.sha256"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Missing release artifact: $path"
+            }
+            if (-not (Test-Path -LiteralPath $sidecar -PathType Leaf)) {
+              throw "Missing checksum sidecar: $sidecar"
+            }
+            $line = (Get-Content -LiteralPath $sidecar -Raw).TrimEnd()
+            $name = [IO.Path]::GetFileName($path)
+            $pattern = '^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$'
+            if ($line -notmatch $pattern) {
+              throw "Malformed checksum sidecar: $sidecar"
+            }
+            $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $line.Substring(0, 64)) {
+              throw "SHA-256 mismatch: $path"
+            }
+            Write-Host "[OK] $name SHA-256 verified"
+          }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GOH-FrameTune-v2.2.1
+          path: |
+            dist/GOHFrameTune.exe
+            dist/GOHFrameTune.exe.sha256
+            dist/GOHFrameTune_v2.2.1_Portable.zip
+            dist/GOHFrameTune_v2.2.1_Portable.zip.sha256
+            dist/GOHFrameTune_v2.2.1_Setup.exe
+            dist/GOHFrameTune_v2.2.1_Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release for v* tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: GOH FrameTune ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/GOHFrameTune_v2.2.1_Portable.zip
+            dist/GOHFrameTune_v2.2.1_Portable.zip.sha256
+            dist/GOHFrameTune_v2.2.1_Setup.exe
+            dist/GOHFrameTune_v2.2.1_Setup.exe.sha256
