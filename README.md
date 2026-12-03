@@ -1,7 +1,7 @@
 # GOH FrameTune 2.2.2
 
 **《战争号令:地狱之门》 / Call to Arms - Gates of Hell: Ostfront 性能优化 Mod 生成器**  
-便携版 + 单文件安装版  
+便携版
 作者：otto karius
 
 ---
@@ -17,7 +17,6 @@ GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Ga
 - **手动检测更新**：设置 → 关于新增「检测更新」，仅在用户主动点击时通过 HTTPS 只读查询 GitHub Releases 公开版本信息；绝不上传本机文件或个人隐私。
 - **GitHub 仓库入口**：设置 → 关于新增「GitHub 仓库」，仅用默认浏览器打开固定项目地址。
 - **浏览器下载**：发现新版本后只提供发布页 / 安装版 / 便携版链接，由浏览器下载并由用户核对 SHA-256；应用内不下载、不执行任何远端文件，降低杀软误报风险。
-- **双格式发布**：新增同源单文件图形化 Setup 安装器（含图形卸载）与 Portable ZIP 一键打包流水线。
 - **关于页版本实时同步**：关于页版本行直接读取主界面顶栏版本胶囊，永远一致；关于文案采用定稿文案 A。
 - **安全清理迁移**：安全清理 Mod 移至右侧主操作区，与摘要、冲突、动作、日志同列。
 - **双主题**：精密光学深海蓝（默认）+ 晨雾光学浅色，一键切换且保留全部输入与日志。
@@ -94,13 +93,6 @@ $expected=(Get-Content .\GOHFrameTune.exe.sha256).Split(' ')[0]
 
 - 删除整个解压目录即完成“卸载”，不会残留注册表项或快捷方式。
 
-### 3.2 Setup 安装程序（含安全卸载）
-
-`dist\GOHFrameTune_v2.2.2_Setup.exe` 是单文件图形化安装器：
-
-- 双击后按向导选择安装位置、桌面/开始菜单快捷方式；
-- 默认安装到 `%LOCALAPPDATA%\Programs\GOHFrameTune`，无需管理员权限；安装路径不能位于 Windows、Program Files 或 ProgramData 系统目录；
-- 仅写入 5 个程序文件（`GOHFrameTune.exe`、`GOHFrameTune.exe.sha256`、`README.md`、`使用说明.txt`、`Uninstall.exe`）、用户选择的快捷方式与 HKCU 卸载信息；
 - **绝不删除或修改**游戏目录、`mods`、`options.set`、备份目录或 `%LOCALAPPDATA%\GOHFrameTune\config.ini`；
 - 卸载入口：Windows 设置 → 应用 → 已安装的应用 → **GOH FrameTune**，或开始菜单「卸载 GOH FrameTune」；仅移除上述 5 个程序文件、快捷方式与 HKCU 卸载项，只有空安装目录才会被移除；
 - 静默安装/卸载（供自动化验包，`0` 表示成功）：
@@ -494,7 +486,7 @@ GOH_FrameTune_EXE\
 ├─ src\Installer\              同源单文件图形化 Setup 安装/卸载器
 ├─ tests\                      核心测试、真实 PAK 基线、UI 冒烟测试
 ├─ build.cmd                   单文件便携构建
-├─ package.cmd                 便携 ZIP + Setup EXE 双格式打包
+├─ package.cmd                 便携 ZIP 
 ├─ test.cmd                    全量测试与 EXE 验证
 ├─ dist\GOHFrameTune.exe       交付产物
 ├─ dist\GOHFrameTune.exe.sha256
