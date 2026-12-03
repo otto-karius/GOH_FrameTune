@@ -1,8 +1,8 @@
 # GOH FrameTune 2.2.1
 
 **《战争号令:地狱之门》 / Call to Arms - Gates of Hell: Ostfront 性能优化 Mod 生成器**  
-UI 方案 5 · 精密光学深海蓝 / 晨雾光学浅色双主题 · 便携版 + 单文件安装版  
-作者：**otto karius**
+便携版 + 单文件安装版  
+作者：otto karius
 
 ---
 
@@ -10,7 +10,7 @@ UI 方案 5 · 精密光学深海蓝 / 晨雾光学浅色双主题 · 便携版 
 
 GOH FrameTune 是一个面向《战争号令:地狱之门》（Call to Arms - Gates of Hell: Ostfront）的本地桌面工具。它读取游戏原版 `gamelogic.pak`，按你的选择生成一个独立的性能优化 Mod，并安全安装到游戏 `mods` 目录，或导出到你指定的自定义目录。
 
-它不是“一键改游戏文件”的工具。原版 PAK、`options.set`、真实 mods 目录与备份目录均不会被本工具修改；工具只读取原版 PAK，并写入自己托管的 Mod。新增的 `options.set` 画质瓶颈体检也是**严格只读**的。
+它不是“一键改游戏文件”的工具。原版 PAK、`options.set`、真实 mods 目录与备份目录均不会被本工具修改；工具只读取原版 PAK，并写入自己托管的 Mod。新增的 `options.set` 画质瓶颈体检也是严格只读的。
 
 ### v2.2.1 亮点
 
